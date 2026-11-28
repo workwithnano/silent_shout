@@ -52,6 +52,18 @@ to an internal testing group in TestFlight (once, create the group and add teste
 Other targets: `make asc-bundle-id` (is the bundle id registered), `make asc-bundle-id-register`
 (register it if missing), `make check-build-number`, `make bump-build-dry`, `make bump-version-dry`.
 
+## Reading the shout log on a phone
+
+The shout writes a few lines per shout to the unified log, in release builds too (issue #4):
+subsystem `com.corduroying.silentshout`, category `shout`. A normal exit reads
+`start requested`, `presented`, `leave requested (back|double-back|upright)`,
+`rotation to portrait requested`, `rotation completed`, `dismissed`; `rotation timed out;
+dismissing anyway` means the safety net dissolved it without the rotation's report. The
+message and photo are never logged. To read them: connect the phone to the Mac, open
+Console.app, pick the phone, Start streaming, and filter with `subsystem:com.corduroying.silentshout`
+and `category:shout` (or `log collect --device` and `log show --predicate 'category == "shout"'`
+on the archive).
+
 ## Not automated, on purpose
 
 - Store metadata: description, keywords, screenshots, privacy answers, age rating. TestFlight

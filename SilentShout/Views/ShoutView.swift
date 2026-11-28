@@ -5,8 +5,8 @@ import UIKit
 /// background, fitted to the screen or scrolling as a marquee, always in landscape, with a
 /// toolbar that a tap shows and hides.
 ///
-/// Presented by `ShoutPresenter` in a `ShoutHostingController` (landscape, status bar hidden,
-/// home indicator auto-hidden, screen kept awake) while `AppNavigation.isShouting` is true.
+/// Presented by `ShoutPresentation` in a `ShoutHostingController` (landscape, status bar hidden,
+/// home indicator auto-hidden, screen kept awake) when `AppNavigation.startShout` accepts a start.
 /// Back, double-back and turning the phone upright all go through `AppNavigation.endShout`.
 struct ShoutView: View {
     @Environment(ShoutSettings.self) private var settings
@@ -87,8 +87,8 @@ struct ShoutView: View {
             // so while hidden it takes no touches and VoiceOver does not find it.
             if isChromeVisible {
                 ShoutToolbar(
-                    onDoubleBack: { navigation.endShout(returningToOptions: true) },
-                    onBack: { navigation.endShout() },
+                    onDoubleBack: { navigation.endShout(.doubleBack) },
+                    onBack: { navigation.endShout(.back) },
                     onExport: showExportSheet
                 )
                 .transition(.opacity)

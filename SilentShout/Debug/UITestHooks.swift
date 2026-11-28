@@ -19,12 +19,16 @@ enum UITestHooks {
     /// The shout carries `ShoutStateProbe`, so a test can wait until the app has seen an
     /// orientation change before checking what it did about it.
     static let shoutState = "-UITestShoutState"
+    /// The leaving shout ignores its rotation's transition, as if the rotation to portrait never
+    /// reported back, so a test can see the safety net in `ShoutLeaveSequence` dismiss it anyway.
+    static let ignoreShoutRotation = "-UITestIgnoreShoutRotation"
 
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
     static var resetsSettings: Bool { arguments.contains(resetSettings) }
     static var usesPhotoFixture: Bool { arguments.contains(photoFixture) }
     static var showsShoutState: Bool { arguments.contains(shoutState) }
+    static var ignoresShoutRotation: Bool { arguments.contains(ignoreShoutRotation) }
 
     /// The fake photo library asked for, if any.
     static var fakePhotoSaver: FakePhotoLibrarySaver? {
@@ -113,15 +117,7 @@ struct ShoutStateProbe: View {
     }
 
     static func name(of orientation: UIDeviceOrientation) -> String {
-        switch orientation {
-        case .portrait: "portrait"
-        case .portraitUpsideDown: "upsideDown"
-        case .landscapeLeft: "landscapeLeft"
-        case .landscapeRight: "landscapeRight"
-        case .faceUp: "faceUp"
-        case .faceDown: "faceDown"
-        default: "unknown"
-        }
+        ShoutOrientationRule.name(of: orientation)
     }
 }
 #endif

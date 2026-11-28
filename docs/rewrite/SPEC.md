@@ -100,6 +100,17 @@ that rotation to finish, then dissolves the shout away; double-back pops Editing
 has finished, as the original popped in the dismissal's completion. Editing does not take the
 keyboard back while the shout is on screen or while double-back is on its way to Options.
 
+**How leaving is driven (issue #4).** `AppNavigation.startShout` and `endShout` call the
+presenter directly (`ShoutPresentation`, which holds the presented `ShoutHostingController`);
+nothing waits for SwiftUI to re-render the root view, which the full-screen shout covers. The
+wait for the rotation is bounded (`ShoutLeaveSequence`): if no rotation has begun 0.5 s after
+portrait is requested, or one that began has not finished 1.0 s after it, or the system refuses
+it, the shout dissolves anyway and the app is then turned upright. The normal rotation takes
+about 0.35 s, so the normal path is unchanged. This applies to the phone held on its side when
+back or double-back is pressed too: the interface turns to portrait, then the shout dissolves.
+Each shout writes a few lines to the `shout` log category (start, presented, leave and its
+reason, rotation requested, completed or timed out, dismissed), never the message.
+
 ## 2. Screens in detail
 
 ### 2.1 Options (`MainView.xib`, content area 320x460 below the status bar)

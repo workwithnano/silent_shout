@@ -193,7 +193,7 @@ struct ShoutNavigationTests {
         let navigation = editingNavigation(orientation: .portrait)
         navigation.startShout()
         navigation.shoutPresentationDidChange(onScreen: true)
-        navigation.endShout(returningToOptions: true)
+        navigation.endShout(.doubleBack)
         #expect(!navigation.isShouting)
         #expect(navigation.isReturningToOptions)
         #expect(navigation.path == [.editing], "Editing stays until the dissolve has finished")
@@ -218,7 +218,7 @@ struct ShoutNavigationTests {
 
     @Test func endingWhenNotShoutingDoesNothing() {
         let navigation = editingNavigation(orientation: .portrait)
-        navigation.endShout(returningToOptions: true)
+        navigation.endShout(.doubleBack)
         #expect(!navigation.isReturningToOptions)
         #expect(navigation.path == [.editing])
     }

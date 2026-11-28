@@ -52,4 +52,5 @@ Gathered from every phase's notes. None of these can be seen in the simulator.
 - The screen staying awake while the shout shows (Q9).
 - The home indicator hiding on the shout.
 - A VoiceOver walk through all three screens (the labels and actions are covered by UI tests; how it feels to explore is not).
-- The iOS 26 runtime: only the iOS 27 simulator has run the app.
+- Leaving the shout on a phone (issue #4): with the phone on its side, back, double-back and turning upright each return (to Editing, Options, Editing), on the build after 2026.11.0 (1). If one does not, the `shout` log lines on the phone say where it stopped (`docs/release.md`, "Reading the shout log on a phone").
+- The iOS 26 runtime: only the iOS 27 simulator has run the whole app. The shout's exit tests also passed on an iOS 26.5 simulator (issue #4), Debug and Release code.

@@ -1,4 +1,5 @@
 import Combine
+import OSLog
 import SwiftUI
 import UIKit
 
@@ -48,6 +49,29 @@ final class AppNavigation {
     /// Decides when turning the phone upright leaves the shout (see `ShoutLeaveRule`).
     private var leaveRule: ShoutLeaveRule?
 
+    /// Puts the shout on screen and takes it away, called directly by `startShout` and
+    /// `endShout` (issue #4: never through a SwiftUI update of the covered root view).
+    @ObservationIgnored let shoutPresenter: any ShoutPresenting
+
+    /// The real presenter, when this navigation owns one (`RootView` gives it its anchor and
+    /// content). Nil when a test injected its own.
+    @ObservationIgnored let shoutPresentation: ShoutPresentation?
+
+    /// `presenter` is for tests; the app uses a `ShoutPresentation`.
+    init(presenter: (any ShoutPresenting)? = nil) {
+        if let presenter {
+            shoutPresenter = presenter
+            shoutPresentation = nil
+        } else {
+            let presentation = ShoutPresentation()
+            shoutPresenter = presentation
+            shoutPresentation = presentation
+            presentation.onScreenChange = { [weak self] in self?.shoutPresentationDidChange(onScreen: $0) }
+            presentation.onPresented = { [weak self] in self?.shoutDidFinishPresenting() }
+            presentation.onPresentFailed = { [weak self] in self?.shoutPresentationFailed() }
+        }
+    }
+
     var isShowingEditing: Bool { path.last == .editing }
 
     func showEditing() {
@@ -65,32 +89,44 @@ final class AppNavigation {
 
     /// The single entry point for starting the shout (Done key or rotation on Editing).
     /// Callers save the text first (PLAN ruling 9). Presents the shout full screen with a
-    /// cross-dissolve (`ShoutPresenter` in `RootView`). Does nothing, and returns false, if a
-    /// shout is already up or Editing is not the visible screen (the original's
+    /// cross-dissolve (`shoutPresenter`). Does nothing, and returns false, if a shout is
+    /// already up or Editing is not the visible screen (the original's
     /// `visibleViewController != NULL` check).
     @discardableResult
     func startShout() -> Bool {
         guard !isShouting, !isShoutOnScreen, isShowingEditing else { return false }
+        ShoutLog.logger.log("shout: start requested (device \(ShoutOrientationRule.name(of: self.deviceOrientation), privacy: .public))")
         leaveRule = ShoutLeaveRule(startOrientation: deviceOrientation)
         isShoutCovered = false
         isShouting = true
+        shoutPresenter.presentShout(orientation: ShoutOrientationRule.presentationOrientation(for: UIDevice.current.orientation))
         return true
     }
 
-    /// Dismisses the shout with a cross-dissolve. Back (one step) returns to Editing, which puts
-    /// its saved text back in the field and the keyboard back up. Double-back
-    /// (`returningToOptions`) pops Editing once the dismissal has finished, landing on Options,
-    /// as the original popped in the dismissal's completion.
-    func endShout(returningToOptions: Bool = false) {
+    /// Dismisses the shout: portrait, then a cross-dissolve. Back (one step) and turning upright
+    /// return to Editing, which puts its saved text back in the field and the keyboard back up.
+    /// Double-back pops Editing once the dismissal has finished, landing on Options, as the
+    /// original popped in the dismissal's completion.
+    func endShout(_ reason: ShoutLeaveReason = .back) {
         guard isShouting else { return }
         leaveRule = nil
         isShoutCovered = false
-        if returningToOptions { isReturningToOptions = true }
+        if reason == .doubleBack { isReturningToOptions = true }
         isShoutPresented = false
         isShouting = false
+        shoutPresenter.leaveShout(reason: reason)
     }
 
-    /// Called by `ShoutPresenter` as the shout's view controller is presented and once its
+    /// There was no window to present the shout in: stop shouting, so Editing works again.
+    func shoutPresentationFailed() {
+        leaveRule = nil
+        isShoutCovered = false
+        isShoutPresented = false
+        isShouting = false
+        shoutPresentationDidChange(onScreen: false)
+    }
+
+    /// Called by `ShoutPresentation` as the shout's view controller is presented and once its
     /// dismissal has completed.
     func shoutPresentationDidChange(onScreen: Bool) {
         isShoutOnScreen = onScreen
@@ -100,7 +136,7 @@ final class AppNavigation {
         }
     }
 
-    /// Called by `ShoutPresenter` when the presentation's animation has completed.
+    /// Called by `ShoutPresentation` when the presentation's animation has completed.
     func shoutDidFinishPresenting() {
         if isShouting { isShoutPresented = true }
     }
@@ -113,7 +149,7 @@ final class AppNavigation {
         let leaves = rule.shouldLeave(after: orientation)
         leaveRule = rule
         if leaves, !isShoutCovered {
-            endShout()
+            endShout(.upright)
         }
     }
 
@@ -124,7 +160,7 @@ final class AppNavigation {
         guard isShouting, covered != isShoutCovered else { return }
         isShoutCovered = covered
         if !covered, leaveRule?.leavesOnUncover(currentOrientation: deviceOrientation) == true {
-            endShout()
+            endShout(.upright)
         }
     }
 }
@@ -151,6 +187,19 @@ enum ShoutOrientationRule {
         case .landscapeLeft: .landscapeRight
         case .landscapeRight: .landscapeLeft
         default: .landscapeRight
+        }
+    }
+
+    /// A short name for the log (no user content).
+    static func name(of orientation: UIDeviceOrientation) -> String {
+        switch orientation {
+        case .portrait: "portrait"
+        case .portraitUpsideDown: "upsideDown"
+        case .landscapeLeft: "landscapeLeft"
+        case .landscapeRight: "landscapeRight"
+        case .faceUp: "faceUp"
+        case .faceDown: "faceDown"
+        default: "unknown"
         }
     }
 }
@@ -215,6 +264,17 @@ enum OrientationLock {
         mask = newMask
     }
 
+    /// Sets the mask and asks every controller and scene to apply it now, even if the mask
+    /// already had that value. Used after a shout that dismissed without its rotation having
+    /// finished (`ShoutLeaveSequence`), so the app ends upright whatever happened before.
+    static func enforce(_ newMask: UIInterfaceOrientationMask) {
+        mask = newMask
+        updateControllers()
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: newMask))
+        }
+    }
+
     private static func updateControllers() {
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows {
@@ -248,7 +308,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 /// The app's root: a navigation stack with the system bar hidden, as the original hid
-/// `UINavigationController`'s bar, starting on Options. The shout is presented over it.
+/// `UINavigationController`'s bar, starting on Options. The shout is presented over it by
+/// `AppNavigation`'s `ShoutPresentation`; `ShoutAnchor` only gives that the window.
 struct RootView: View {
     @Environment(ShoutSettings.self) private var settings
     @State private var navigation = AppNavigation()
@@ -263,22 +324,32 @@ struct RootView: View {
                 }
         }
         .background {
-            ShoutPresenter(
-                isPresented: navigation.isShouting,
-                onScreenChange: { navigation.shoutPresentationDidChange(onScreen: $0) },
-                onPresented: { navigation.shoutDidFinishPresenting() }
-            ) {
-                ShoutView()
-                    .environment(settings)
-                    .environment(navigation)
-                    .preferredColorScheme(.dark)
+            if let presentation = navigation.shoutPresentation {
+                ShoutAnchor(presentation: presentation)
             }
         }
+        .onAppear(perform: configureShout)
         // The one place device orientation changes enter the app.
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             navigation.deviceOrientationDidChange(UIDevice.current.orientation)
         }
         .environment(navigation)
         .preferredColorScheme(.dark)
+    }
+
+    /// What the shout shows: `ShoutView` with this app's settings and navigation (it lives in its
+    /// own hosting controller, outside this view's environment).
+    private func configureShout() {
+        let settings = settings
+        let navigation = navigation
+        navigation.shoutPresentation?.content = { [weak navigation] in
+            guard let navigation else { return AnyView(EmptyView()) }
+            return AnyView(
+                ShoutView()
+                    .environment(settings)
+                    .environment(navigation)
+                    .preferredColorScheme(.dark)
+            )
+        }
     }
 }
