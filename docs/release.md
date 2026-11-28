@@ -11,21 +11,22 @@ Silent Shout goes to internal TestFlight only. Nothing is submitted to App Revie
   into `project.pbxproj`. The release targets redact every `.env` value from xcodebuild's
   output; full logs go to `build/release-logs/`.
 
-## One time: create the app record (Nano, on the website)
+## One time: create the app record (done 2026-11-29)
 
-The App Store Connect API cannot create an app record. In App Store Connect, Apps, "+",
-New App:
+The App Store Connect API cannot create an app record, so Nano created it on the website
+(App Store Connect, Apps, "+", New App). Its app id is `6840449239`. Plain "Silent Shout" was
+not available as a name. The values used:
 
 | Field | Value |
 |---|---|
 | Platforms | iOS |
-| Name | Silent Shout |
+| Name | Silent Shout — Hold Up a Sign |
 | Primary Language | English (U.S.) |
 | Bundle ID | Silent Shout - com.corduroying.silentshout |
-| SKU | `silentshout` |
+| SKU | `nano-silentshout` |
 | User Access | Full Access |
 
-Then `make asc-app` should print the record's name, id and SKU.
+`make asc-app` prints the record's name, id and SKU.
 
 ## Each build
 
