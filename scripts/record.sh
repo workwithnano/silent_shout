@@ -78,6 +78,7 @@ until grep -q "Recording started" "$REC_LOG" 2>/dev/null; do
   perl -e 'select(undef, undef, undef, 0.2)'; n=$((n + 1))
 done
 rec_start=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
+echo "$rec_start" > "$OUTDIR/recording-start.txt"
 touch "$STATE/recording"
 
 if [ "$SCENARIO" = marquee ]; then
@@ -116,6 +117,13 @@ rec_pid=""
 wait "$xcb_pid" || echo "record: xcodebuild exited non-zero; see $XCB_LOG" >&2
 xcb_pid=""
 grep -E "Test Case .*(passed|failed|skipped)|TEST (SUCCEEDED|FAILED)|error: " "$XCB_LOG" | tail -5 || true
+
+# The app's own log lines (the `shout` category, and `perf` when the scenario turns it on)
+# from the start of the recording.
+log_start=$(perl -e 'my @t = localtime(int($ARGV[0]) - 30); printf "%04d-%02d-%02d %02d:%02d:%02d", $t[5] + 1900, $t[4] + 1, @t[3, 2, 1, 0]' "$rec_start")
+xcrun simctl spawn "$SIM_UDID" log show --start "$log_start" --style compact \
+  --predicate 'subsystem == "com.corduroying.silentshout"' > "$OUTDIR/$SCENARIO-log.txt" 2>&1 || true
+echo "record: $(grep -c . "$OUTDIR/$SCENARIO-log.txt") log lines in $SCENARIO-log.txt"
 
 "$TOOL" transcode "$RAW" "$OUT"
 "$TOOL" info "$OUT"

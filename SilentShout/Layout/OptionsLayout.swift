@@ -36,16 +36,24 @@ struct OptionsLayout: Equatable, Sendable {
     static let rowPadding: CGFloat = 8
     /// Help and Next: round glass buttons (`GlassSymbolButton.size`).
     static let buttonSize: CGFloat = 44
-    /// From the safe area's sides and bottom to the buttons.
-    static let buttonSideInset: CGFloat = 20
+    /// From the safe area's sides and bottom to the buttons. The same 16 pt margin as the
+    /// Editing card and text bar, so the glass buttons line up from screen to screen.
+    static let buttonSideInset: CGFloat = 16
     static let buttonBottomInset: CGFloat = 8
     /// Space between the rows' region and the buttons.
     static let buttonGap: CGFloat = 8
 
-    /// The photo print on the Background row's fourth page, in art units: a 3:2 print the
-    /// width of the notecard stack's paper, centred in the art, with a thin white border.
-    static let printUnits = CGRect(x: 36, y: 7.333, width: 128, height: 85.333)
-    static let printBorderUnits: CGFloat = 4
+    /// The photo print on the Background row's fourth page, in art units: a 3:2 picture inside a
+    /// thin border (`PrintArt`), about the width of the notecard stack's paper, centred in the art.
+    static var printUnits: CGRect {
+        let size = PrintArt.printUnits
+        return CGRect(x: (artUnits.width - size.width) / 2, y: (artUnits.height - size.height) / 2, width: size.width, height: size.height)
+    }
+
+    /// The print's picture area, art units.
+    static var printPictureUnits: CGRect {
+        printUnits.insetBy(dx: PrintArt.borderUnits, dy: PrintArt.borderUnits)
+    }
 
     /// Where each original bubble's tail touched its object, as a fraction of the 200x100 art
     /// (SPEC.md section 8: bubble frames against art at x 60, tail tip 87,32 inside the bubble).
@@ -151,10 +159,13 @@ struct OptionsLayout: Equatable, Sendable {
     /// The photo print on the Background row's fourth page, at rest.
     var printFrame: CGRect { artRect(Self.printUnits, in: .texture) }
 
+    /// The print's picture area, at rest.
+    var printPictureFrame: CGRect { artRect(Self.printPictureUnits, in: .texture) }
+
     /// The paper the Options-to-Editing hand-off lifts: the photographed paper on a paper page,
-    /// the print on the photo page.
+    /// the print's picture on the photo page (its border fades as it becomes the card).
     func paperFrame(page: Int) -> CGRect {
-        if page >= BackgroundRow.photoPage { return printFrame }
+        if page >= BackgroundRow.photoPage { return printPictureFrame }
         return artRect(ShoutTexture.clamped(page).carouselPaperRect, in: .texture)
     }
 

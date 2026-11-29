@@ -7,7 +7,7 @@ import UIKit
 /// screen width (`OptionsLayout`). The Background row's fourth page is the photo print.
 ///
 /// Options sits on the root under the stage. Going to Editing it fades back while the chosen
-/// paper lifts out of the Background row and becomes the card (`StagePaper` draws the paper
+/// paper lifts out of the Background row and becomes the card (`PaperView` draws the paper
 /// meanwhile, from `AppNavigation.rowPaper`, which this view keeps current).
 struct OptionsView: View {
     @Environment(ShoutSettings.self) private var settings
@@ -54,7 +54,9 @@ struct OptionsView: View {
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .onChange(of: rowPaper(layout: layout, origin: origin), initial: true) { _, paper in
-                navigation.rowPaper = paper
+                // Only while settled in front: Options scales a little as it fades back, which
+                // moves its frame on screen, but the paper lands where the row rests.
+                if navigation.isSettledInOptions || navigation.rowPaper == nil { navigation.rowPaper = paper }
             }
             .onChange(of: proxy.size, initial: true) { _, newSize in
                 if navigation.isSettledInOptions { settledSize = newSize }
@@ -182,10 +184,13 @@ struct OptionsView: View {
             artImage(ShoutTexture.clamped(page).carouselImageName, size: layout.artSize)
         } else {
             PhotoPage(
-                image: settings.photoThumbnail,
+                art: navigation.printArt.art(
+                    photo: settings.photoThumbnail,
+                    signSize: CGSize(width: navigation.screenSize.height, height: navigation.screenSize.width),
+                    artScale: layout.artScale,
+                    displayScale: displayScale
+                ),
                 hasPhoto: settings.hasStoredPhoto,
-                printSize: layout.printFrame.size,
-                artScale: layout.artScale,
                 maxPixelLength: PhotoProcessing.maxPixelLength(
                     screenSize: CGSize(width: screenLength, height: screenLength),
                     scale: displayScale
@@ -238,7 +243,7 @@ struct OptionsView: View {
         var next = backgroundRow
         next.photoRemoved()
         settings.removePhoto()
-        withAnimation(.smooth(duration: 0.35)) { apply(next) }
+        withAnimation(Motion.settle) { apply(next) }
     }
 
     /// The paper the hand-off lifts, in screen points.
@@ -257,18 +262,18 @@ struct OptionsView: View {
     private func callout(_ block: OptionBlock, layout: OptionsLayout) -> some View {
         let index = Double(block.rawValue)
         let insertion: AnyTransition = reducesMotion
-            ? .opacity.animation(.easeInOut(duration: 0.2))
+            ? .opacity.animation(Motion.fade)
             : .scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity)
-                .animation(.spring(duration: 0.35, bounce: 0.12).delay(index * 0.06))
+                .animation(Motion.callout.delay(index * Motion.calloutStagger))
         return HelpCalloutPlaced(block: block, layout: layout)
-            .transition(.asymmetric(insertion: insertion, removal: .opacity.animation(.easeOut(duration: 0.18))))
+            .transition(.asymmetric(insertion: insertion, removal: .opacity.animation(Motion.quickFade)))
     }
 
     // MARK: Buttons
 
     private var helpButton: some View {
         GlassSymbolButton(symbol: "questionmark", isProminent: showsHelp) {
-            withAnimation(.spring(duration: 0.35, bounce: 0.12)) { showsHelp.toggle() }
+            withAnimation(Motion.callout) { showsHelp.toggle() }
         }
         .accessibilityLabel("Help")
         .accessibilityAddTraits(showsHelp ? .isSelected : [])
@@ -335,62 +340,20 @@ extension OptionBlock {
     }
 }
 
-/// `bkgrnd_main` tiled behind everything, as the original's pattern colour, under the
-/// status bar and home indicator too.
-///
-/// The 320x461 art was never made to tile (on the original screen one copy covered the
-/// 320x460 content area), so plain repetition shows hard seams on today's wider and taller
-/// screens. Alternate copies are mirrored instead, which keeps the art at its own size and
-/// makes every edge meet its own reflection. Recorded in QUESTIONS.md.
+/// The table behind everything, under the status bar and home indicator too: the original
+/// `bkgrnd_main` art with mirrored copies alternating (the 320x461 art was never made to tile; on
+/// the original screen one copy covered the 320x460 content area, and plain repetition shows hard
+/// seams), built once into the `table` image at the art's own size and centred on the screen.
+/// The launch screen shows the same image the same way (Info.plist, `UILaunchScreen`), so the
+/// app's first frame takes over from it without the table moving or changing.
 struct MainBackground: View {
     var body: some View {
-        Group {
-            if let tile = MirroredTile.mainBackground {
-                Image(uiImage: tile).resizable(resizingMode: .tile)
-            } else {
-                Image(ChromeImage.mainBackground.rawValue).resizable(resizingMode: .tile)
-            }
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
-    }
-}
-
-@MainActor
-enum MirroredTile {
-    /// A 2x2 tile of the background: original, mirrored left-right, mirrored top-bottom, both.
-    static let mainBackground: UIImage? = make(from: ChromeImage.mainBackground.rawValue)
-
-    static func make(from name: String) -> UIImage? {
-        guard let original = UIImage(named: name), let cgImage = original.cgImage else { return nil }
-        // The art's top 1.5 pt and bottom 2 pt are a dark/light edge line (a scan or export
-        // border) that shows as a stripe once tiles meet; trim it before mirroring.
-        let scale = original.scale
-        let crop = CGRect(
-            x: 0,
-            y: (1.5 * scale).rounded(),
-            width: CGFloat(cgImage.width),
-            height: (457 * scale).rounded()
-        )
-        guard let trimmed = cgImage.cropping(to: crop) else { return nil }
-        let image = UIImage(cgImage: trimmed, scale: scale, orientation: .up)
-        let size = image.size
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = image.scale
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size.width * 2, height: size.height * 2), format: format)
-        return renderer.image { context in
-            let cg = context.cgContext
-            for row in 0..<2 {
-                for column in 0..<2 {
-                    cg.saveGState()
-                    cg.translateBy(x: size.width * CGFloat(column + (column == 1 ? 1 : 0)),
-                                   y: size.height * CGFloat(row + (row == 1 ? 1 : 0)))
-                    cg.scaleBy(x: column == 1 ? -1 : 1, y: row == 1 ? -1 : 1)
-                    image.draw(in: CGRect(origin: .zero, size: size))
-                    cg.restoreGState()
-                }
-            }
-        }
+        // An overlay, so the image's own size never takes part in the layout.
+        Color.clear
+            .overlay { Image(ChromeImage.table.rawValue) }
+            .clipped()
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
     }
 }
 

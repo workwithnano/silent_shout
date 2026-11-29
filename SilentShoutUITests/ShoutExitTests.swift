@@ -213,7 +213,7 @@ final class ShoutReduceMotionTests: XCTestCase {
         XCTAssertTrue(shout.waitForShout("Quietly"))
         XCTAssertTrue(shout.waitForSide("landscapeRight"))
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(shout.waitForSide("landscapeLeft"), "a half turn, without the animation")
+        XCTAssertTrue(shout.waitForSide("landscapeLeft"), "a half turn, cross-faded")
         shout.showControls()
         shout.press(shout.back)
         XCTAssertTrue(shout.waitUntilGone())
@@ -230,5 +230,14 @@ final class ShoutReduceMotionTests: XCTestCase {
         XCTAssertTrue(shout.waitUntilGone(), "turning upright leaves")
         XCTAssertTrue(shout.waitUntilSettledInEditing())
         XCTAssertTrue(editing.waitForFocus())
+
+        // Double-back: the sign fades out and Options fades in.
+        editing.textField.typeText("\n")
+        XCTAssertTrue(shout.waitUntilPresented())
+        shout.showControls()
+        shout.press(shout.doubleBack)
+        let options = OptionsScreen(app: app)
+        XCTAssertTrue(options.waitForScreen("options"), "double-back lands on Options")
+        XCTAssertTrue(shout.waitUntilGone())
     }
 }

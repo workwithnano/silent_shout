@@ -95,24 +95,39 @@ final class FocusingTextField: UITextField {
     /// own around presentations (the Messages composer), and the keyboard must stay down
     /// whenever the shout or the composer is up.
     override var canBecomeFirstResponder: Bool {
-        wantsFocus && super.canBecomeFirstResponder
+        focusAllowed && super.canBecomeFirstResponder
     }
+
+    /// `wantsFocus` as last applied (a frame late, see `applyFocus`). Refusing first responder
+    /// at once, while still holding it, made UIKit drop the keyboard without its animation.
+    private var focusAllowed = false
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
         applyFocus()
     }
 
+    /// The keyboard's own work when it comes up or goes down is synchronous and long (tens of
+    /// milliseconds on the main thread, more the first time). It is done a frame after the change
+    /// that asked for it, once that frame (the paper starting to move, on Core Animation) has been
+    /// committed, so the paper never waits for the keyboard.
+    static let focusDelay: TimeInterval = 1.0 / 60
+
+    private var pendingFocus = false
+
     private func applyFocus() {
-        if wantsFocus {
-            guard window != nil, !isFirstResponder else { return }
-            // After the current layout pass, so a push or a dismissal has put the field on screen.
-            Task { @MainActor [weak self] in
-                guard let self, self.wantsFocus, self.window != nil, !self.isFirstResponder else { return }
+        guard !pendingFocus else { return }
+        pendingFocus = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.focusDelay) { [weak self] in
+            guard let self else { return }
+            self.pendingFocus = false
+            self.focusAllowed = self.wantsFocus
+            if self.wantsFocus {
+                guard self.window != nil, !self.isFirstResponder else { return }
                 self.becomeFirstResponder()
+            } else if self.isFirstResponder {
+                self.resignFirstResponder()
             }
-        } else if isFirstResponder {
-            resignFirstResponder()
         }
     }
 }

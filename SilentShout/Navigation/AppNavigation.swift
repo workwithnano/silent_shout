@@ -27,7 +27,7 @@ struct RowPaper: Equatable, Sendable {
 ///
 /// Options and the stage are layered on one root (`RootView`); there is no navigation push.
 /// Going to Editing, the chosen paper lifts from the Background row and becomes the card
-/// (`StagePaper` draws it, driven by `screen` through one spring) while Options fades back;
+/// (`PaperView` draws it on Core Animation, its target set by `screen`) while Options fades back;
 /// going back reverses it and the paper lands in its row.
 ///
 /// The interface is portrait for the app's whole life (DESIGN.md, "The stage"): nothing here
@@ -53,6 +53,13 @@ final class AppNavigation {
 
     /// Reduce Motion: the hand-off is a short cross-fade instead of the move.
     var reducesMotion = false
+
+    /// The window's size, points (portrait, never changed by the keyboard). The sign is this
+    /// turned on its side.
+    var screenSize: CGSize = .zero
+
+    /// The photo print as drawn, shared by Options and the hand-off.
+    @ObservationIgnored let printArt = PrintArtCache()
 
     /// Counts drags from the screen's leading edge (`StageView`); Editing goes back to Options
     /// on each, as a navigation stack's back swipe did (it saves the text first).
@@ -138,6 +145,7 @@ final class AppNavigation {
     private func moveHandoff(to target: AppScreen, settled: (@MainActor () -> Void)? = nil) {
         handoffGeneration += 1
         let current = handoffGeneration
+        ShoutLog.moveRequested()
         ShoutLog.logger.log("handoff: to \(target.rawValue, privacy: .public)")
         animator.animate(reducesMotion ? .fade : .handoff, {
             screen = target
@@ -327,6 +335,9 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
+            WindowSizeReader { navigation.screenSize = $0 }
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
             MainBackground()
             // Always in the tree, so its rows keep their places and pages through the hand-off
             // (re-created under the keyboard, the rows would start shifted and scroll back);
@@ -357,5 +368,96 @@ struct RootView: View {
         }
         .environment(navigation)
         .preferredColorScheme(.dark)
+    }
+}
+
+/// Reports the window's size: the whole screen, whatever the keyboard or the safe areas do. (A
+/// geometry reader that ignores the safe areas still reports a shorter frame for an update while
+/// the keyboard changes, which once made the stage render the sign at the wrong size.)
+struct WindowSizeReader: UIViewRepresentable {
+    let onChange: (CGSize) -> Void
+
+    func makeUIView(context: Context) -> ReaderView {
+        let view = ReaderView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateUIView(_ view: ReaderView, context: Context) {
+        view.onChange = onChange
+    }
+
+    final class ReaderView: UIView {
+        var onChange: ((CGSize) -> Void)?
+        private var reported: CGSize?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+            // After the size has been handed on (the card's place is worked out from the
+            // keyboard's frame, which the warming reports).
+            if let window { DispatchQueue.main.async { KeyboardWarmer.warm(in: window) } }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        private func report() {
+            guard let size = window?.bounds.size, size != reported, size.width > 0 else { return }
+            reported = size
+            let onChange = onChange
+            // Not during SwiftUI's own update.
+            DispatchQueue.main.async { onChange?(size) }
+        }
+    }
+}
+
+/// The first time a process brings up the keyboard, the system loads its layouts and input modes
+/// on the main thread: half a second in the simulator. Done during launch, behind the launch
+/// screen, that cost never lands on the first tap on Next (where it held up everything SwiftUI
+/// animates around the paper). The field comes up and goes down within one turn of the run loop,
+/// so nothing is ever seen.
+@MainActor
+enum KeyboardWarmer {
+    private static var warmed = false
+
+    static func warm(in window: UIWindow) {
+        guard !warmed else { return }
+        warmed = true
+        let field = UITextField(frame: CGRect(x: -200, y: -200, width: 20, height: 20))
+        // The same traits as the message field, so the same keyboard is loaded.
+        field.keyboardAppearance = .dark
+        field.autocapitalizationType = .sentences
+        field.autocorrectionType = .yes
+        field.returnKeyType = .done
+        field.isAccessibilityElement = false
+        window.addSubview(field)
+        field.becomeFirstResponder()
+        field.resignFirstResponder()
+        field.removeFromSuperview()
+    }
+
+    // The keyboard's top edge, remembered from the last time it came up on this screen size, so
+    // the hand-off knows where the card will rest before the keyboard has said so (the warming
+    // above happens too fast for the keyboard to report its frame).
+    private static let topKey = "stage.keyboardTop"
+    private static let screenKey = "stage.keyboardScreenHeight"
+
+    /// The iPhone keyboard's height in portrait (the iPhone 17 Pro's, home indicator included),
+    /// for the very first hand-off after installing, before any keyboard has been seen.
+    static let typicalHeight: CGFloat = 328
+
+    static func keyboardTop(screenHeight: CGFloat) -> CGFloat? {
+        let defaults = UserDefaults.standard
+        guard defaults.double(forKey: screenKey) == Double(screenHeight), defaults.object(forKey: topKey) != nil else { return nil }
+        return CGFloat(defaults.double(forKey: topKey))
+    }
+
+    static func remember(keyboardTop top: CGFloat, screenHeight: CGFloat) {
+        guard keyboardTop(screenHeight: screenHeight) != top else { return }
+        UserDefaults.standard.set(Double(top), forKey: topKey)
+        UserDefaults.standard.set(Double(screenHeight), forKey: screenKey)
     }
 }

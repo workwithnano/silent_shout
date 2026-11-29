@@ -15,6 +15,9 @@ struct SizingDemoView: View {
     let reducesMotion: Bool
 
     @State private var start = Date.now
+    /// Where the loop stopped (the page swiped away, or Options fading back behind the paper):
+    /// it holds that frame, and carries on from it, so stopping and starting never jump.
+    @State private var heldTime: Double?
 
     /// A geometric system face close to the original's thin capitals (Avenir ships with iOS);
     /// the system font if it were ever missing.
@@ -31,11 +34,16 @@ struct SizingDemoView: View {
         // One view either way (a paused timeline shows the still), so starting and stopping
         // never swaps one drawing for another.
         TimelineView(.animation(minimumInterval: nil, paused: !moves)) { context in
-            canvas(time: moves ? context.date.timeIntervalSince(start) : stillTime)
+            canvas(time: moves ? context.date.timeIntervalSince(start) : (heldTime ?? stillTime))
         }
-        .onChange(of: moves, initial: true) { _, moving in
-            // Start from what the still showed, so the page does not jump as it comes to life.
-            if moving { start = Date.now.addingTimeInterval(-startTime) }
+        .onChange(of: moves, initial: true) { old, moving in
+            if moving {
+                // Start from what the page shows, so it does not jump as it comes to life.
+                start = Date.now.addingTimeInterval(-(heldTime ?? startTime))
+                heldTime = nil
+            } else if old, !reducesMotion {
+                heldTime = Date.now.timeIntervalSince(start)
+            }
         }
     }
 

@@ -62,6 +62,22 @@ enum ShoutLeaveReason: String, Sendable {
 /// `xcrun simctl spawn <udid> log show --predicate 'subsystem == "com.corduroying.silentshout" AND category == "shout"'`.
 enum ShoutLog {
     static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.corduroying.silentshout", category: "shout")
+
+    /// When the last move was asked for (a tap, the Done key, a turn), so the paper can log how
+    /// long it took to start moving ("paper moving after N ms"): on a phone this should be a frame
+    /// or two; the simulator adds a little.
+    @MainActor static var moveRequestedAt: CFTimeInterval?
+
+    @MainActor static func moveRequested() {
+        moveRequestedAt = CACurrentMediaTime()
+    }
+
+    @MainActor static func paperStarted() {
+        guard let requested = moveRequestedAt else { return }
+        moveRequestedAt = nil
+        let milliseconds = Int(((CACurrentMediaTime() - requested) * 1000).rounded())
+        logger.log("shout: paper moving after \(milliseconds, privacy: .public) ms")
+    }
 }
 
 /// How the stage animates a change of phase. The app uses SwiftUI's own animations
@@ -74,7 +90,8 @@ protocol StageAnimating {
     func animate(_ kind: StageAnimation, _ changes: () -> Void, completion: @escaping @MainActor () -> Void)
 }
 
-/// The stage's motions (DESIGN.md principle 3: springs, short, little or no bounce, interruptible).
+/// The stage's motions (DESIGN.md principle 3: springs, short, little or no bounce, interruptible;
+/// the curves themselves are in `Motion`).
 enum StageAnimation: Equatable, Sendable {
     /// Card to sign or sign to card, or a half turn: one spring for position, size and turn.
     case move
@@ -85,23 +102,32 @@ enum StageAnimation: Equatable, Sendable {
 
     var animation: Animation {
         switch self {
-        case .move: .spring(duration: 0.5, bounce: 0)
-        case .fade: .easeInOut(duration: 0.25)
-        case .handoff: .spring(duration: 0.55, bounce: 0)
+        case .move: Motion.stage
+        case .fade: Motion.fade
+        case .handoff: Motion.handoff
         }
     }
 
-    /// The hand-off swaps the row's photograph and the card only when the paper is exactly at
-    /// rest, so it waits for the spring to be removed; the stage's own moves only need to be
-    /// logically complete (nothing is swapped at their ends, and double-back continues sooner).
-    var completionCriteria: AnimationCompletionCriteria {
-        self == .handoff ? .removed : .logicallyComplete
+    /// When the move counts as finished. The paper itself moves on Core Animation
+    /// (`PaperView`), on the same springs (`SpringChannel`), so this is a time, not SwiftUI's
+    /// completion. The stage's own moves are done when the spring is logically complete (its
+    /// duration; nothing is swapped at their ends, and the keyboard or double-back may follow at
+    /// once). The hand-off swaps the row's photograph and the card, so it waits until the paper
+    /// has landed exactly (`SpringChannel.settleTime`), plus a frame.
+    var completionDelay: Double {
+        switch self {
+        case .move: Motion.stageDuration
+        case .fade: Motion.fadeDuration
+        case .handoff: SpringChannel.settleTime(duration: Motion.handoffDuration) + 1.0 / 60
+        }
     }
 }
 
 struct SwiftUIStageAnimator: StageAnimating {
     func animate(_ kind: StageAnimation, _ changes: () -> Void, completion: @escaping @MainActor () -> Void) {
-        withAnimation(kind.animation, completionCriteria: kind.completionCriteria, changes) {
+        withAnimation(kind.animation, changes)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(kind.completionDelay))
             completion()
         }
     }
@@ -152,6 +178,13 @@ final class ShoutStage {
     /// The sign is up and still: the move (or half turn) has finished.
     var isSignShown: Bool { isShouting && !isMoving }
 
+    /// A half turn is under way: the sign was up and is turning to the other side (the status
+    /// bar and home indicator stay hidden through it).
+    var isTurning: Bool { isShouting && isMoving && moveStartedOnSign }
+
+    /// The current move began with the sign up (a half turn), not from the card.
+    private var moveStartedOnSign = false
+
     /// The card is back in Editing and still.
     var isSettledInEditing: Bool { phase == .editing && !isMoving }
 
@@ -169,14 +202,7 @@ final class ShoutStage {
     /// Turns the sign to the other side (a half turn), keeping the shout up.
     func turn(to side: SignSide) {
         guard isShouting, self.side != side else { return }
-        if reducesMotion {
-            // No rotation animation under Reduce Motion: the sign is simply the other way up. A
-            // fade still under way keeps its completion (the generation is unchanged).
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { phase = .shout(side) }
-            return
-        }
+        // Under Reduce Motion this is a cross-fade between the two sides (`StageAnimation.fade`).
         move(to: .shout(side)) {}
     }
 
@@ -194,7 +220,10 @@ final class ShoutStage {
     private func move(to target: Phase, completion: @escaping @MainActor () -> Void) {
         generation += 1
         let current = generation
+        ShoutLog.moveRequested()
+        let fromSign = phase != .editing && !isMoving
         animator.animate(reducesMotion ? .fade : .move, {
+            moveStartedOnSign = fromSign
             phase = target
             isMoving = true
         }, completion: { [weak self] in

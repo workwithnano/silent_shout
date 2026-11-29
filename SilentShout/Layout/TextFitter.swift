@@ -1,8 +1,8 @@
 import CoreGraphics
 import UIKit
 
-/// The original's fit-to-box rule (SPEC.md sections 6.1 and 6.2), shared by the Editing
-/// preview and the shout.
+/// The original's fit-to-box rule (SPEC.md sections 6.1 and 6.2) for the shout (the Editing
+/// card is the shout's own picture, so there is one fit).
 ///
 /// Start at `maxSize`, step down by `step`, and stop at the first size whose word-wrapped
 /// height in a box `boxWidth` wide is at most `boxHeight`. If no size fits, the result is
@@ -18,9 +18,6 @@ struct TextFitter: Equatable, Sendable {
     let maxSize: CGFloat
     let minSize: CGFloat
     let step: CGFloat
-
-    /// The Editing preview: a 300 pt wide box, fits at 206 pt or less, 200 pt down to 12 pt.
-    static let preview = TextFitter(boxWidth: 300, boxHeight: 206, maxSize: 200, minSize: 12, step: 2)
 
     /// The shout in fit mode: a 420 pt wide box, fits at 280 pt or less, 360 pt down to 12 pt.
     static let shout = TextFitter(boxWidth: 420, boxHeight: 280, maxSize: 360, minSize: 12, step: 2)
@@ -42,12 +39,27 @@ struct TextFitter: Equatable, Sendable {
 
     /// The font size for `text` in the font named `fontName` (the system font if that name
     /// is not registered). Empty text gets `maxSize`: there is nothing to fit or draw.
+    ///
+    /// The rule above, found by halving instead of stepping: a word-wrapped text's height never
+    /// shrinks as its font grows, so the sizes that fit are exactly those below some point, and
+    /// a binary search finds the first of them in about 8 measurements instead of up to 175
+    /// (a long message took tens of milliseconds per keystroke). `TextFitterTests` checks it
+    /// against the step-by-step search over a broad corpus in all three fonts.
     func fontSize(for text: String, fontName: String) -> CGFloat {
         guard !text.isEmpty else { return maxSize }
-        return fontSize { size in
+        let sizes = candidateSizes
+        func fits(_ index: Int) -> Bool {
+            let size = sizes[index]
             let font = UIFont(name: fontName, size: size) ?? .systemFont(ofSize: size)
-            return Self.wrappedHeight(of: text, font: font, width: boxWidth)
+            return Self.wrappedHeight(of: text, font: font, width: boxWidth) <= boxHeight
         }
+        // The first (largest) size that fits; none: the last size tried.
+        var low = 0, high = sizes.count
+        while low < high {
+            let middle = (low + high) / 2
+            if fits(middle) { high = middle } else { low = middle + 1 }
+        }
+        return low < sizes.count ? sizes[low] : minSize
     }
 
     /// The modern form of the original's

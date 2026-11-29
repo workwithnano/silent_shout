@@ -47,6 +47,18 @@ final class StageRecordingTests: XCTestCase {
             try recordOptions(scenario)
             return
         }
+        if scenario == "tour" {
+            try recordTour()
+            return
+        }
+        if scenario == "stills" {
+            try recordStills()
+            return
+        }
+        if scenario == "reduce-motion" {
+            try recordReduceMotion()
+            return
+        }
 
         let scroll = scenario == "scroll" || scenario == "marquee"
         let app = XCUIApplication.optionsApp(font: scroll ? 1 : 0, texture: 0, lettering: scroll ? 1 : 0)
@@ -268,6 +280,20 @@ final class StageRecordingTests: XCTestCase {
             editing.backButton.tap()
             quiet()
             XCTAssertTrue(options.waitForScreen("options"))
+        case "options-blank":
+            // The row resting on the blank print: Next uses the paper still selected.
+            let editing = EditingScreen(app: app)
+            for _ in 1...3 { options.carousel("texture").swipeLeft(); quiet() }
+            XCTAssertTrue(options.waitForValue("No photo", of: "texture"))
+            try mark("next-blank")
+            options.nextButton.tap()
+            quiet()
+            XCTAssertTrue(options.waitForScreen("editing"))
+            hold(0.5)
+            try mark("back-blank")
+            editing.backButton.tap()
+            quiet()
+            XCTAssertTrue(options.waitForScreen("options"))
         case "options-double-back":
             let shout = ShoutScreen(app: app)
             try mark("double-back")
@@ -286,6 +312,279 @@ final class StageRecordingTests: XCTestCase {
         default:
             XCTFail("unknown scenario \(scenario)")
         }
+        hold(1)
+        try write("done")
+        app.terminate()
+    }
+
+    /// The whole app end to end (M3): launch, Options (each row, the photo page and its menu,
+    /// help), Next, typing, the shout by turning (controls, export, save, a half turn, upright),
+    /// by Done (back), Next again, the shout and double-back, and a relaunch.
+    @MainActor
+    private func recordTour() throws {
+        let app = XCUIApplication.optionsApp(reset: true)
+        app.launchArguments += ["-UITestPhotoFixture", "-UITestPhotoSaver", "saved"]
+        let options = OptionsScreen(app: app)
+        let editing = EditingScreen(app: app)
+        let shout = ShoutScreen(app: app)
+        try write("ready")
+        XCTAssertTrue(waitForFile("recording", timeout: 60), "the script started the recorder")
+        hold(1)
+        try mark("launch")
+        app.launch()
+        XCTAssertTrue(options.carousel("font").waitForExistence(timeout: 30))
+        quiet()
+        XCTAssertTrue(options.waitForScreen("options"))
+        try swipe(options, "font", left: true, mark: "font-left")
+        try swipe(options, "font", left: false, mark: "font-right")
+        try swipe(options, "lettering", left: true, mark: "lettering-left")
+        try swipe(options, "lettering", left: false, mark: "lettering-right")
+        for step in 1...3 { try swipe(options, "texture", left: true, mark: "texture-left-\(step)") }
+        XCTAssertTrue(options.waitForValue("No photo", of: "texture"))
+        try mark("photo-menu")
+        options.photoPrint.tap()
+        quiet()
+        XCTAssertTrue(options.choosePhoto.waitForExistence(timeout: 5))
+        try mark("photo-menu-close")
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        quiet()
+        for step in 1...3 { try swipe(options, "texture", left: false, mark: "texture-right-\(step)") }
+        XCTAssertTrue(options.waitForValue("Notecard", of: "texture"))
+        try mark("help-on")
+        options.helpButton.tap()
+        quiet()
+        try mark("help-off")
+        options.helpButton.tap()
+        quiet()
+        try mark("next")
+        options.nextButton.tap()
+        quiet()
+        XCTAssertTrue(editing.waitForFocus())
+        try mark("type")
+        editing.textField.typeText(Self.shortMessage)
+        quiet()
+        XCTAssertTrue(editing.waitForPreview(Self.shortMessage))
+        try turn(to: .landscapeLeft, mark: "turn", shout: shout)
+        try mark("controls")
+        shout.tapSign()
+        quiet()
+        XCTAssertTrue(shout.waitForControls(visible: true))
+        try mark("export")
+        shout.press(shout.share)
+        quiet()
+        XCTAssertTrue(shout.waitForExport(expanded: true))
+        try mark("save")
+        shout.press(shout.saveToCameraRoll)
+        // The note comes and goes by itself (ShoutExportTests checks it); held for the camera.
+        hold(3.5)
+        try mark("half-turn")
+        XCUIDevice.shared.orientation = .landscapeRight
+        quiet()
+        XCTAssertTrue(shout.waitForSide("landscapeRight"))
+        try turn(to: .portrait, mark: "upright", shout: shout)
+        XCTAssertTrue(editing.waitForFocus())
+        try mark("done")
+        editing.textField.typeText("\n")
+        quiet()
+        XCTAssertTrue(shout.waitUntilPresented())
+        try mark("controls-2")
+        shout.tapSign()
+        quiet()
+        XCTAssertTrue(shout.waitForControls(visible: true))
+        try mark("back")
+        shout.press(shout.back)
+        quiet()
+        XCTAssertTrue(shout.waitUntilSettledInEditing())
+        XCTAssertTrue(editing.waitForFocus())
+        try mark("to-options")
+        editing.backButton.tap()
+        quiet()
+        XCTAssertTrue(options.waitForScreen("options"))
+        try mark("next-2")
+        options.nextButton.tap()
+        quiet()
+        XCTAssertTrue(editing.waitForFocus())
+        try turn(to: .landscapeRight, mark: "turn-2", shout: shout)
+        shout.tapSign()
+        quiet()
+        XCTAssertTrue(shout.waitForControls(visible: true))
+        try mark("double-back")
+        shout.press(shout.doubleBack)
+        quiet()
+        XCTAssertTrue(options.waitForScreen("options"))
+        XCUIDevice.shared.orientation = .portrait
+        hold(1)
+        app.terminate()
+        try mark("relaunch")
+        app.launchArguments.removeAll { $0 == "-UITestResetSettings" }
+        app.launch()
+        XCTAssertTrue(options.carousel("font").waitForExistence(timeout: 30))
+        quiet()
+        XCTAssertTrue(options.waitForScreen("options"))
+        hold(1)
+        try write("done")
+        app.terminate()
+    }
+
+    /// Full-size stills of every screen at rest, written straight to the recording folder as
+    /// `still-<name>.png` (for the design review and docs/modernize/screenshots).
+    @MainActor
+    private func recordStills() throws {
+        let app = XCUIApplication.optionsApp(reset: true)
+        app.launchArguments += ["-UITestPhotoFixture", "-UITestPhotoSaver", "saved"]
+        let options = OptionsScreen(app: app)
+        let editing = EditingScreen(app: app)
+        let shout = ShoutScreen(app: app)
+        func still(_ name: String) throws {
+            hold(1.2)
+            try app.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("still-\(name).png"))
+        }
+        try write("ready")
+        XCTAssertTrue(waitForFile("recording", timeout: 60), "the script started the recorder")
+        app.launch()
+        XCTAssertTrue(options.waitForScreen("options"))
+        try still("options")
+        options.helpButton.tap()
+        try still("options-help")
+        options.helpButton.tap()
+        options.carousel("font").swipeLeft()
+        options.carousel("texture").swipeLeft()
+        options.carousel("lettering").swipeLeft()
+        try still("options-marker-whiteboard-scroll")
+        options.carousel("font").swipeLeft()
+        options.carousel("texture").swipeLeft()
+        try still("options-keyboard-cardboard")
+        options.carousel("texture").swipeLeft()
+        XCTAssertTrue(options.waitForValue("No photo", of: "texture"))
+        try still("options-print-blank")
+        options.photoPrint.tap()
+        XCTAssertTrue(options.choosePhoto.waitForExistence(timeout: 5))
+        try still("options-print-menu")
+        options.choosePhoto.tap()
+        XCTAssertTrue(options.waitForValue("Photo", of: "texture"))
+        try still("options-print-photo")
+        options.carousel("texture").swipeRight()
+        options.carousel("texture").swipeRight()
+        options.carousel("texture").swipeRight()
+        options.carousel("font").swipeRight()
+        options.carousel("font").swipeRight()
+        options.carousel("lettering").swipeRight()
+        XCTAssertTrue(options.waitForValue("Notecard", of: "texture"))
+        options.nextButton.tap()
+        XCTAssertTrue(editing.waitForFocus())
+        try still("editing-empty")
+        editing.textField.typeText(Self.shortMessage)
+        try still("editing-short")
+        editing.clearButton.tap()
+        editing.textField.typeText(Self.longMessage)
+        try still("editing-long")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(shout.waitUntilPresented())
+        try still("shout-left-fit")
+        shout.tapSign()
+        XCTAssertTrue(shout.waitForControls(visible: true))
+        try still("shout-left-controls")
+        shout.press(shout.share)
+        XCTAssertTrue(shout.waitForExport(expanded: true))
+        try still("shout-left-export")
+        shout.press(shout.saveToCameraRoll)
+        hold(0.3)
+        try app.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("still-shout-saved.png"))
+        XCUIDevice.shared.orientation = .landscapeRight
+        XCTAssertTrue(shout.waitForSide("landscapeRight"))
+        hold(2.5)
+        // The controls stay up through a half turn.
+        XCTAssertTrue(shout.waitForControls(visible: true))
+        try still("shout-right-controls")
+        shout.tapSign()
+        XCTAssertTrue(shout.waitForControls(visible: false))
+        try still("shout-right-fit")
+        app.terminate()
+        XCUIDevice.shared.orientation = .portrait
+
+        // Scroll mode, and the denial alert.
+        let scroll = XCUIApplication.optionsApp(font: 1, texture: 0, lettering: 1)
+        scroll.launchArguments += ["-UITestPhotoSaver", "denied"]
+        scroll.launch()
+        let scrollEditing = EditingScreen(app: scroll)
+        scrollEditing.open()
+        scrollEditing.textField.typeText(Self.longMessage)
+        try appStill(scroll, "editing-scroll")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let scrollShout = ShoutScreen(app: scroll)
+        XCTAssertTrue(scrollShout.waitUntilPresented())
+        hold(2)
+        try appStill(scroll, "shout-scroll")
+        scrollShout.tapSign()
+        XCTAssertTrue(scrollShout.waitForControls(visible: true))
+        scrollShout.press(scrollShout.share)
+        XCTAssertTrue(scrollShout.waitForExport(expanded: true))
+        scrollShout.press(scrollShout.saveToCameraRoll)
+        XCTAssertTrue(scroll.alerts.firstMatch.waitForExistence(timeout: 5))
+        try appStill(scroll, "shout-denied")
+        scroll.alerts.buttons["OK"].tap()
+        try write("done")
+        scroll.terminate()
+    }
+
+    @MainActor
+    private func appStill(_ app: XCUIApplication, _ name: String) throws {
+        hold(1.2)
+        try app.screenshot().pngRepresentation.write(to: dir.appendingPathComponent("still-\(name).png"))
+    }
+
+    /// The same journey with Reduce Motion (`-UITestReduceMotion`): every move a short fade.
+    @MainActor
+    private func recordReduceMotion() throws {
+        let app = XCUIApplication.optionsApp(reset: true)
+        app.launchArguments += ["-UITestReduceMotion", "-UITestPhotoFixture"]
+        let options = OptionsScreen(app: app)
+        let editing = EditingScreen(app: app)
+        let shout = ShoutScreen(app: app)
+        app.launch()
+        XCTAssertTrue(options.waitForScreen("options"))
+        try write("ready")
+        XCTAssertTrue(waitForFile("recording", timeout: 60), "the script started the recorder")
+        hold(1)
+        try swipe(options, "texture", left: true, mark: "texture-left")
+        try mark("help-on")
+        options.helpButton.tap()
+        quiet()
+        try mark("help-off")
+        options.helpButton.tap()
+        quiet()
+        try mark("next")
+        options.nextButton.tap()
+        quiet()
+        XCTAssertTrue(editing.waitForFocus())
+        editing.textField.typeText(Self.shortMessage)
+        quiet()
+        try turn(to: .landscapeLeft, mark: "turn", shout: shout)
+        try mark("half-turn")
+        XCUIDevice.shared.orientation = .landscapeRight
+        quiet()
+        XCTAssertTrue(shout.waitForSide("landscapeRight"))
+        try mark("controls")
+        shout.tapSign()
+        quiet()
+        XCTAssertTrue(shout.waitForControls(visible: true))
+        try mark("back")
+        shout.press(shout.back)
+        quiet()
+        XCTAssertTrue(shout.waitUntilSettledInEditing())
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(editing.waitForFocus())
+        try mark("done")
+        editing.textField.typeText("\n")
+        quiet()
+        XCTAssertTrue(shout.waitUntilPresented())
+        shout.tapSign()
+        quiet()
+        XCTAssertTrue(shout.waitForControls(visible: true))
+        try mark("double-back")
+        shout.press(shout.doubleBack)
+        quiet()
+        XCTAssertTrue(options.waitForScreen("options"))
         hold(1)
         try write("done")
         app.terminate()

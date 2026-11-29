@@ -144,9 +144,14 @@ struct OptionsLayoutTests {
         let art = layout.artFrame(.texture)
         #expect(abs(layout.printFrame.midX - size.width / 2) < 0.01)
         #expect(abs(layout.printFrame.midY - art.midY) < 0.01)
-        #expect(abs(layout.printFrame.width / layout.printFrame.height - 1.5) < 0.01)
+        // The picture inside the border is 3:2, as the card's canvas is, so the photo is framed
+        // the same on the print and on the card.
+        let picture = layout.printPictureFrame
+        #expect(abs(picture.width / picture.height - 1.5) < 0.01)
+        #expect(layout.printFrame.contains(picture))
+        #expect(abs(picture.midX - layout.printFrame.midX) < 0.01 && abs(picture.midY - layout.printFrame.midY) < 0.01)
         #expect(art.contains(layout.printFrame))
-        #expect(layout.paperFrame(page: BackgroundRow.photoPage) == layout.printFrame)
+        #expect(layout.paperFrame(page: BackgroundRow.photoPage) == picture)
         for page in 0..<BackgroundRow.photoPage {
             #expect(art.contains(layout.paperFrame(page: page)))
         }

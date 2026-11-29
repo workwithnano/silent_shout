@@ -98,21 +98,6 @@ struct StageLayoutTests {
         }
     }
 
-    @Test func marqueeWeightIsZeroOnTheCardAndOneOnTheSign() {
-        #expect(StageLayout.marqueeWeight(progress: 0) == 0)
-        #expect(StageLayout.marqueeWeight(progress: 0.15) == 0)
-        #expect(StageLayout.marqueeWeight(progress: 0.85) == 1)
-        #expect(StageLayout.marqueeWeight(progress: 1) == 1)
-        #expect(StageLayout.marqueeWeight(progress: 1.04) == 1, "an overshoot stays at 1")
-        #expect(StageLayout.marqueeWeight(progress: -0.04) == 0)
-        var last: CGFloat = 0
-        for step in 0...100 {
-            let w = StageLayout.marqueeWeight(progress: CGFloat(step) / 100)
-            #expect(w >= last)
-            last = w
-        }
-    }
-
     // MARK: Sign coordinates
 
     /// The Dynamic Island (the portrait top) is the sign's leading edge on the left side and its

@@ -60,8 +60,6 @@ struct ShoutOptionsTests {
     @Test func textureImageNames() {
         #expect(ShoutTexture.allCases.map(\.shoutImageName)
             == ["bkgrd_texture-notecards", "bkgrd_texture-whiteboard", "bkgrd_texture-cardboard"])
-        #expect(ShoutTexture.allCases.map(\.previewImageName)
-            == ["bkgrd_texture-previewnotecard", "bkgrd_texture-previewwhiteboard", "bkgrd_texture-previewcardboard"])
         #expect(ShoutTexture.allCases.map(\.carouselImageName)
             == ["icon-texture_notecard", "icon-texture_whiteboard", "icon-texture_cardboard"])
     }

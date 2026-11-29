@@ -106,7 +106,7 @@ struct OptionCarousel<Page: View>: View {
         }
         .onChange(of: page) { _, newPage in
             guard !userDriven else { return }
-            withAnimation(.smooth(duration: 0.35)) { position.scrollTo(id: newPage) }
+            withAnimation(Motion.settle) { position.scrollTo(id: newPage) }
         }
         .sensoryFeedback(.selection, trigger: restedPage) { old, new in
             old != nil && new != nil && old != new

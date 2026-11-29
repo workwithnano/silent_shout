@@ -94,15 +94,6 @@ enum ShoutTexture: Int, StoredOption {
         }
     }
 
-    /// Editing-screen preview background (320x226 points of art).
-    var previewImageName: String {
-        switch self {
-        case .notecard: "bkgrd_texture-previewnotecard"
-        case .whiteboard: "bkgrd_texture-previewwhiteboard"
-        case .cardboard: "bkgrd_texture-previewcardboard"
-        }
-    }
-
     var carouselImageName: String {
         switch self {
         case .notecard: "icon-texture_notecard"
@@ -149,30 +140,11 @@ enum ShoutSizing: Int, StoredOption {
     }
 }
 
-/// Fixed interface art by its asset catalog name (SPEC.md section 10).
+/// Fixed interface art by its asset catalog name. Everything else the 2011 app drew (buttons,
+/// toolbars, the text bar, help bubbles, the sizing frames, the preview textures, the launch
+/// poster) is drawn by the system or in code now and has left the catalog; the originals stay in
+/// `assets/`.
 enum ChromeImage: String, CaseIterable, Sendable {
-    case mainBackground = "bkgrnd_main"
-    /// Shown by the launch screen, which names it in Info.plist (`UILaunchScreen`).
-    case launchPoster = "poster_001"
-    case helpUp = "btns_help_UP"
-    case helpDown = "btns_help_DOWN"
-    case helpActive = "btns_help_ACTIVE"
-    case nextUp = "btns_next_UP"
-    case nextDown = "btns_next_DOWN"
-    case backUp = "btns_back_UP"
-    case backDown = "btns_back_DOWN"
-    case back2Up = "btns_back2_UP"
-    case back2Down = "btns_back2_DOWN"
-    case doubleBackUp = "btns_doubleback_UP"
-    case doubleBackDown = "btns_doubleback_DOWN"
-    case shareUp = "btns_share_UP"
-    case shareDown = "btns_share_DOWN"
-    case helpBubbleWritingTool = "help_bubble-writingtool"
-    case helpBubbleBackground = "help_bubble-background"
-    case helpBubblePresentation = "help_bubble-presentation"
-    case textBar = "toolbar_Textfield"
-    case textField = "textfield"
-    /// The shout's toolbar background (480x44): a black gradient matching the original's
-    /// black-style `UIToolbar`. 1.0.1 bundled it but drew the system bar instead (SPEC.md 7).
-    case shoutToolbar = "toolbar_shoutoverlay"
+    /// The table under everything, and the launch screen (Info.plist, `UILaunchScreen`).
+    case table = "table"
 }

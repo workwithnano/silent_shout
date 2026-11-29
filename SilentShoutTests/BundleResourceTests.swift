@@ -38,8 +38,11 @@ struct BundleResourceTests {
 
     // MARK: Images
 
+    /// Every image name the app's code uses, from its image enums. The asset catalog holds these
+    /// and nothing else (the 2011 chrome, sizing frames and preview textures were removed in M3;
+    /// the originals stay in `assets/`).
     static var allImageNames: [String] {
-        ShoutTexture.allCases.flatMap { [$0.shoutImageName, $0.previewImageName, $0.carouselImageName] }
+        ShoutTexture.allCases.flatMap { [$0.shoutImageName, $0.carouselImageName] }
             + ShoutFont.allCases.map(\.carouselImageName)
             + ChromeImage.allCases.map(\.rawValue)
     }
@@ -47,21 +50,29 @@ struct BundleResourceTests {
     @Test func everyImageLoadsFromTheAssetCatalog() {
         let missing = Self.allImageNames.filter { UIImage(named: $0) == nil }
         #expect(missing.isEmpty, "missing images: \(missing)")
-        #expect(Self.allImageNames.count == 9 + 3 + ChromeImage.allCases.count)
+        #expect(Self.allImageNames.count == 6 + 3 + ChromeImage.allCases.count)
+    }
+
+    /// The launch screen shows the table the app draws first, so the hand-over does not move it.
+    @Test func theLaunchScreenShowsTheTable() throws {
+        let launch = try #require(Bundle.main.object(forInfoDictionaryKey: "UILaunchScreen") as? [String: Any])
+        #expect(launch["UIImageName"] as? String == ChromeImage.table.rawValue)
+    }
+
+    /// Removed art stays out of the bundle.
+    @Test(arguments: ["btns_next_UP", "help_bubble-writingtool", "scale_00000", "Scroll-Your-Note_00039",
+                      "toolbar_Textfield", "bkgrd_texture-previewnotecard", "icon-texture_camera", "poster_001", "bkgrnd_main"])
+    func removedArtIsGone(name: String) {
+        #expect(UIImage(named: name) == nil)
     }
 
     /// Art keeps its original point size (1x pixels), so layouts can use SPEC.md's numbers.
     @Test(arguments: [
         ("bkgrd_texture-notecards", CGSize(width: 480, height: 320)),
-        // The original preview @2x art is 639x451 px, half a point short of its 320x226 1x art.
-        ("bkgrd_texture-previewnotecard", CGSize(width: 319.5, height: 225.5)),
         ("icon-texture_notecard", CGSize(width: 200, height: 100)),
-        ("scale_00000", CGSize(width: 200, height: 100)),
-        ("Scroll-Your-Note_00039", CGSize(width: 200, height: 100)),
-        ("btns_next_UP", CGSize(width: 48, height: 48)),
-        ("btns_help_UP", CGSize(width: 48, height: 48)),
-        ("help_bubble-writingtool", CGSize(width: 103, height: 45)),
-        ("toolbar_Textfield", CGSize(width: 320, height: 41)),
+        ("icon-lettering_pencil", CGSize(width: 200, height: 100)),
+        // The table: 2 by 3 copies of the 320x457 trimmed art.
+        ("table", CGSize(width: 640, height: 1371)),
     ])
     func imagePointSizes(name: String, size: CGSize) {
         #expect(UIImage(named: name)?.size == size)

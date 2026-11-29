@@ -156,14 +156,6 @@ struct StageLayout: Equatable, Sendable {
         return CGRect(x: paper.center.x - width / 2, y: paper.center.y - height / 2, width: width, height: height)
     }
 
-    /// In scroll mode the card shows the fitted text (the preview always fitted, SPEC 2.2) and
-    /// the sign shows the marquee: how far the marquee has taken over at `progress`. 0 up to
-    /// progress 0.15, 1 from 0.85, smooth in between.
-    static func marqueeWeight(progress: CGFloat) -> CGFloat {
-        let t = min(max((progress - 0.15) / 0.7, 0), 1)
-        return t * t * (3 - 2 * t)
-    }
-
     // MARK: Sign coordinates
 
     /// The real safe area mapped onto the sign for `side` (sign coordinates). On the left side

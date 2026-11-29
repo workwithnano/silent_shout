@@ -114,18 +114,21 @@ struct ShoutStageTests {
         #expect(stage.side == .landscapeRight)
     }
 
-    @Test func reduceMotionFadesAndTurnsWithoutAnimating() {
+    @Test func reduceMotionFadesEverything() {
         let (stage, animator) = stage()
         stage.reducesMotion = true
         stage.start(side: .landscapeLeft)
         animator.finishAll()
         stage.turn(to: .landscapeRight)
         #expect(stage.side == .landscapeRight)
-        #expect(animator.pendingCount == 0, "no rotation animation")
+        #expect(animator.kinds.last == .fade, "a half turn cross-fades between the sides, no rotation")
+        #expect(stage.isTurning, "the side going away stays up under the new one")
+        animator.finishAll()
+        #expect(!stage.isTurning)
         #expect(stage.isSignShown)
         stage.leave(.back)
         animator.finishAll()
-        #expect(animator.kinds == [.fade, .fade])
+        #expect(animator.kinds == [.fade, .fade, .fade])
     }
 
     @Test func sidesTurnTheRightWay() {

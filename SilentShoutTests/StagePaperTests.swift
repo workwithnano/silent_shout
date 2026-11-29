@@ -3,9 +3,9 @@ import Testing
 import UIKit
 @testable import SilentShout
 
-/// The paper on the stage draws the shout's own picture (`ShoutRenderer`, unchanged): the
-/// full-screen sign, turned either way, is pixel for pixel the shout as the old shout screen
-/// drew it at the same size, and the Editing card is the middle of that same picture.
+/// The paper on the stage (`PaperView`) draws the shout's own picture (`ShoutRenderer`,
+/// unchanged): the full-screen sign, turned either way, is pixel for pixel the shout at the same
+/// size, and the Editing card is the middle of that same picture.
 @Suite("Stage paper", .serialized)
 @MainActor
 struct StagePaperTests {
@@ -18,33 +18,55 @@ struct StagePaperTests {
         ShoutScene(text: text, font: font, sizing: sizing, background: .texture(texture))
     }
 
-    @Test func theCacheGivesTheRenderersPicture() throws {
-        let cache = ShoutImageCache()
+    @Test func thePicturesAreTheRenderersPictures() throws {
+        let pictures = PaperPictures()
         let size = Self.layout.signSize
         let fit = scene("Hi Mom!")
-        let a = try bytes(cache.image(of: fit, size: size, scale: 2, content: .full))
-        let b = try bytes(ShoutRenderer.image(of: fit, size: size, scale: 2))
-        #expect(a == b)
-        // Scroll mode: the card shows the same scene fitted; the sign's background is the
-        // renderer's background, whatever the text.
+        let full = try #require(pictures.picture(for: fit, size: size, scale: 2, liveScale: nil))
+        #expect(try bytes(full.image) == bytes(ShoutRenderer.image(of: fit, size: size, scale: 2)))
+        #expect(full.frame == CGRect(origin: .zero, size: size))
+        #expect(pictures.isReady(fit, size: size, scale: 2))
+        // Asked again: the same picture, not a new render.
+        #expect(pictures.picture(for: fit, size: size, scale: 2, liveScale: nil)?.image === full.image)
+        // Scroll mode: the paper shows the background alone (the marquee draws the line), and
+        // that does not depend on the message.
         let scroll = scene("Can you pick up milk on the way home?", sizing: .scroll)
-        #expect(StagePaper.fitted(scroll) == ShoutScene(text: scroll.text, font: scroll.font, sizing: .scaleToFit, background: scroll.background))
-        let background = try bytes(cache.image(of: scroll, size: size, scale: 2, content: .backgroundOnly))
-        let expectedBackground = try bytes(ShoutRenderer.image(of: scroll, size: size, scale: 2, content: .backgroundOnly))
-        #expect(background == expectedBackground)
-        // A new text re-renders the fitted picture, but not the background.
-        let first = cache.image(of: scroll, size: size, scale: 2, content: .backgroundOnly)
+        let background = try #require(pictures.picture(for: scroll, size: size, scale: 2, liveScale: nil))
+        #expect(try bytes(background.image) == bytes(ShoutRenderer.image(of: scroll, size: size, scale: 2, content: .backgroundOnly)))
         let other = ShoutScene(text: "Other", font: .keyboard, sizing: .scroll, background: scroll.background)
-        #expect(cache.image(of: other, size: size, scale: 2, content: .backgroundOnly) === first)
+        #expect(pictures.picture(for: other, size: size, scale: 2, liveScale: nil)?.image === background.image)
     }
 
-    /// The full-screen sign on screen, turned back upright, against the old shout's picture at
-    /// the same size: the stage changes where the paper is, never what it shows.
+    /// While the card rests in Editing a new message is drawn at the card's resolution at once;
+    /// the full-size picture replaces it once prepared, and is the same picture.
+    @Test func typingDrawsAtTheCardsResolutionFirst() async throws {
+        let pictures = PaperPictures()
+        let size = Self.layout.signSize
+        let typed = scene("Over here")
+        let live = try #require(pictures.picture(for: typed, size: size, scale: 3, liveScale: 2))
+        #expect(live.image.scale == 2)
+        #expect(live.frame == CGRect(origin: .zero, size: size))
+        #expect(!pictures.isReady(typed, size: size, scale: 3))
+        pictures.prepare(typed, size: size, scale: 3, after: .zero)
+        let revision = pictures.revision
+        for _ in 0..<50 where pictures.revision == revision { await Task.yield() }
+        #expect(pictures.isReady(typed, size: size, scale: 3))
+        let full = try #require(pictures.picture(for: typed, size: size, scale: 3, liveScale: 2))
+        #expect(full.image.scale == 3)
+        // The stand-in is the same picture at a lower resolution.
+        let downscaled = UIGraphicsImageRenderer(size: size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 2; f.opaque = true; return f }()).image { _ in
+            full.image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        let result = try compare(live.image, downscaled)
+        #expect(result.mean < 2, "mean difference \(result.mean)")
+    }
+
+    /// The full-screen sign on screen, turned back upright, against the shout's picture at the
+    /// same size: the stage changes where the paper is, never what it shows.
     @Test(arguments: SignSide.allCases)
     func theSignIsTheShoutsPicture(side: SignSide) throws {
         for shout in [scene("Hi Mom!"), scene("Can you pick up milk, eggs and bread on the way home?", font: .dryErase, texture: .cardboard)] {
-            let host = try Host(StagePaper(progress: 1, rotationDegrees: side.rotationDegrees, layout: Self.layout, scene: shout,
-                                           showsMarquee: false, displayScale: Self.scale, cache: ShoutImageCache()))
+            let host = try Host(shout, targets: PaperTargets(progress: 1, rotationDegrees: side.rotationDegrees, handoff: 1))
             defer { host.close() }
             let onScreen = upright(host.snapshot(), side: side)
             let expected = ShoutRenderer.image(of: shout, size: Self.layout.signSize, scale: Self.scale)
@@ -58,8 +80,7 @@ struct StagePaperTests {
     /// scaled down: the same picture, so the move between them has nothing to swap.
     @Test func theCardIsTheMiddleOfTheSign() throws {
         let shout = scene("Gate B12", font: .keyboard, texture: .whiteboard)
-        let host = try Host(StagePaper(progress: 0, rotationDegrees: 0, layout: Self.layout, scene: shout,
-                                       showsMarquee: false, displayScale: Self.scale, cache: ShoutImageCache()))
+        let host = try Host(shout, targets: PaperTargets(progress: 0, rotationDegrees: 0, handoff: 1))
         defer { host.close() }
         let card = Self.layout.cardFrame
         let snapshot = host.snapshot()
@@ -87,21 +108,21 @@ struct StagePaperTests {
     @MainActor
     private final class Host {
         let window: UIWindow
-        let controller: UIHostingController<AnyView>
+        let paper = PaperView()
 
-        init(_ paper: StagePaper) throws {
+        init(_ shout: ShoutScene, targets: PaperTargets) throws {
             let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             window = UIWindow(windowScene: scene)
             window.frame = CGRect(origin: .zero, size: StagePaperTests.screen)
-            controller = UIHostingController(rootView: AnyView(
-                ZStack(alignment: .topLeading) { paper }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(Color.white)
-                    .ignoresSafeArea()
-            ))
-            controller.safeAreaRegions = []
+            let controller = UIViewController()
+            controller.view.backgroundColor = .white
+            paper.frame = CGRect(origin: .zero, size: StagePaperTests.screen)
+            controller.view.addSubview(paper)
             window.rootViewController = controller
             window.isHidden = false
+            let picture = PaperPictures().picture(for: shout, size: StagePaperTests.layout.signSize, scale: StagePaperTests.scale, liveScale: nil)
+            paper.update(layout: StagePaperTests.layout, targets: targets, animated: false, lift: nil, liftImage: nil,
+                         picture: picture, marquee: nil, displayScale: StagePaperTests.scale)
             controller.view.layoutIfNeeded()
         }
 
@@ -110,7 +131,7 @@ struct StagePaperTests {
             format.scale = StagePaperTests.scale
             format.opaque = true
             return UIGraphicsImageRenderer(size: StagePaperTests.screen, format: format).image { _ in
-                _ = controller.view.drawHierarchy(in: CGRect(origin: .zero, size: StagePaperTests.screen), afterScreenUpdates: true)
+                _ = window.drawHierarchy(in: CGRect(origin: .zero, size: StagePaperTests.screen), afterScreenUpdates: true)
             }
         }
 

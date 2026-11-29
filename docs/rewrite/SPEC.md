@@ -1,3 +1,5 @@
+> The modernized app (branch `modernize`) changes how much of this is presented; see `docs/modernize/DESIGN.md` and `docs/modernize/CHANGES.md`.
+
 # Silent Shout 1.0.1: behaviour spec for the Swift rewrite
 
 This describes what the Objective-C app on the `1.0.1` branch does, read from the sources, the

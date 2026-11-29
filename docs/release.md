@@ -54,12 +54,19 @@ Other targets: `make asc-bundle-id` (is the bundle id registered), `make asc-bun
 
 ## Reading the shout log on a phone
 
-The shout writes a few lines per shout to the unified log, in release builds too (issue #4):
-subsystem `com.corduroying.silentshout`, category `shout`. A normal exit reads
-`start requested`, `presented`, `leave requested (back|double-back|upright)`,
-`rotation to portrait requested`, `rotation completed`, `dismissed`; `rotation timed out;
-dismissing anyway` means the safety net dissolved it without the rotation's report. The
-message and photo are never logged. To read them: connect the phone to the Mac, open
+The app writes a few lines per move to the unified log, in release builds too (issue #4):
+subsystem `com.corduroying.silentshout`, category `shout`. The app is portrait only and turns
+its own content, so there are no rotation lines. A normal shout reads:
+
+- `shout: start requested (done|turn, device <orientation>)`, then
+  `shout: paper moving after N ms` (from the request to the paper's motion being handed to
+  Core Animation; a frame or two on a phone), then `shout: sign shown`;
+- `shout: leave requested (back|double-back|upright|messages)`, `shout: paper moving after N ms`,
+  `shout: settled back`;
+- between Options and Editing: `handoff: to editing|options`, `shout: paper moving after N ms`,
+  `handoff: settled on editing|options`.
+
+The message and photo are never logged. To read them: connect the phone to the Mac, open
 Console.app, pick the phone, Start streaming, and filter with `subsystem:com.corduroying.silentshout`
 and `category:shout` (or `log collect --device` and `log show --predicate 'category == "shout"'`
 on the archive).

@@ -35,3 +35,35 @@ names the phase that made the change.
 - **Sizing demos**: drawn live at display rate and sharp ("Scale your note" typed into corner brackets and re-fitted, "Scroll your note" scrolling through them), same wording, timing (5 s loop, the original's typing frames) and proportions, in Avenir Light; only the page the row rests on moves; Reduce Motion shows a still. Was: two 40-frame 8 fps bitmap loops, always running.
 - **Options to Editing**: no navigation push. The chosen paper lifts out of the Background row and becomes the Editing card: one frame moves and resizes from the photographed paper to the card while the photograph and the card's picture cross-blend in it; Options fades back (and scales to 97%) as the text bar and keyboard arrive; back reverses it and the paper lands in its row. Reduce Motion: a short cross-fade. A drag from Editing's leading edge also goes back (not interactive). Was: the navigation stack's push and pop, and its interactive back swipe.
 - **Double-back to Options**: the sign turns and shrinks straight into its place in the Background row in one move (the leave and the hand-off run together). Was: the sign settled into the card, then Editing popped.
+
+## M3: polish and proof
+
+### Launch
+- **Launch screen**: the table itself (the original `bkgrnd_main` art with mirrored copies alternating, built into one `table` image) centred on the screen, which the app's first frame draws in exactly the same place, so only the objects appear. Was: the 2011 launch poster (a speech-bubble logo on a grey band), cut to the Options screen.
+
+### Options
+- **Sizing demo**: a demo that stops (its page swiped away, or Options fading back behind the paper) holds the frame it was on and carries on from it. Was: it snapped to its still picture.
+- **Help and Next**: 16 pt from the safe area's sides (was 20), the same margin as the Editing card and the text bar.
+- **The photo print**: drawn once as a bitmap shared with the hand-off: a 3:2 picture inside a 3.5-unit border of warm paper white, with a soft two-part contact shadow cast down and a little to the right (as the light falls on the photographed papers). With a photo, the picture is cropped exactly as the Editing card crops it (the shout's canvas), so lifting it never re-frames the photo. Blank, the picture area is the unexposed paper, a touch greyer than the border, with the `camera` symbol. Was: a flat warm-white rectangle with an inset border, the photo cropped to the print's own frame.
+
+### Options to Editing
+- **The paper moves on Core Animation**: the hand-off, starting and leaving the shout, and half turns are handed to the render server as one sampled spring, so the paper starts on the frame after the tap even while the keyboard's own work holds the main thread (it used to wait 0.1 to 0.2 s, and the keyboard moved first). Same springs, same paths.
+- **From the blank print**: the print fades where it lies and the card (the paper still selected) fades in where it rests. Was: the blank print moved and turned into lined paper.
+- **The photo print**: the print's picture area becomes the card (same crop), and its border fades as it grows. Was: the photo re-framed during the move.
+- **Landing in Options**: the row's photograph comes back the moment the paper has landed, about 0.9 s after the tap. Was: up to 1.8 s, during which the edge swipe and the sizing demo waited.
+- **Double-back**: the row's picture (the stack's other sheets) only blends in once the sign has shrunk to the card's size. Was: the outer sheets showed faintly beside the still-large sign for a few frames.
+
+### Editing
+- **Keyboard**: it goes down or comes up one frame after the paper starts to move, and the first keyboard of a launch is loaded behind the launch screen. Was: the keyboard moved first and the card followed 0.1 to 0.2 s later (half a second on the first Next).
+- **Typing**: each keystroke redraws the card at the card's own resolution at once, and the full-size picture follows when typing pauses (a quarter of a second); the fit is found by halving instead of stepping. Same picture. Was: the full-size sign re-rendered on every keystroke (about 40 ms for a long message in the simulator).
+- **Scroll mode**: the card shows the marquee's line held at its start position, the honest preview of the mode; starting the shout lets it run, and it keeps running on the card after a leave until the message changes. Was: the card showed the fitted text, and the marquee faded in over it during the move (both partly visible mid-move).
+
+### The shout
+- **Half turn**: the sign grows during the turn just enough to keep covering the whole screen (up to about 2.2 times half way round) and is back to the screen's size on the other side; the controls fade out for the turn and back once it has settled, and the status bar stays hidden through it. Was: the table showed in the corners mid-turn, the controls turned with the sign, and the status bar came back for the turn.
+- **Leaving by a button**: the controls go in the frame the move starts. Was: a 0.12 s fade that left the glass rim drawn for a frame or two.
+- **Haptics**: a light tap as the sign lands over the screen and as the card settles back in Editing, and a success tap with "Saved to Photos" (the carousel's selection tick is unchanged). All follow the system's haptics setting.
+
+### Reduce Motion
+- **Half turn**: a 0.25 s cross-fade between the two sides, the new side fading in over the old. Was: immediate.
+- **Start and leave**: the sign fades in and out over the card, which stays opaque underneath. Was: the card and the sign cross-faded, so the table showed through half way.
+- **Everything else** keeps M1 and M2's fades (start and leave, hand-off, double-back, callouts, controls, rows without the scale).

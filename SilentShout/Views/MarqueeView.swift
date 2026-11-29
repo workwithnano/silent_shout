@@ -102,6 +102,28 @@ final class MarqueeView: UIView {
     private(set) var displayScale: CGFloat = 0
     /// Media time (`CACurrentMediaTime`) the marquee started at.
     private(set) var startTime: CFTimeInterval?
+
+    /// When the marquee runs.
+    enum Clock: Equatable {
+        /// From the moment it first has text and a window (restarting when the text changes).
+        case automatic
+        /// Not at all: the line holds still at its start position (the Editing card).
+        case held
+        /// From this media time (the shout's start, shared by every view of the sign).
+        case from(CFTimeInterval)
+    }
+
+    var clock: Clock = .automatic {
+        didSet {
+            guard clock != oldValue else { return }
+            switch clock {
+            case .automatic: break
+            case .held: startTime = nil
+            case .from(let start): startTime = start
+            }
+            updateMotion()
+        }
+    }
     private(set) var plan: MarqueeLayerPlan?
     private(set) var line: MarqueeLine?
     /// True when the bitmaps are over budget and only those near the screen are kept.
@@ -155,7 +177,7 @@ final class MarqueeView: UIView {
         canvas = ShoutCanvas(size: size)
         self.displayScale = displayScale
         if textChanged {
-            startTime = nil
+            if clock == .automatic { startTime = nil }
             line = text.isEmpty ? nil : MarqueeLine(text: text, font: ShoutRenderer.marqueeFont(font))
         }
         rebuild()
@@ -288,9 +310,10 @@ final class MarqueeView: UIView {
     /// text scrolls; removes them otherwise. Re-adding uses the same start time, so the strip
     /// continues where the clock says rather than starting over.
     private func updateMotion() {
-        guard window != nil, let plan, let leadIn = plan.leadIn, let loop = plan.loop else {
+        guard window != nil, clock != .held, let plan, let leadIn = plan.leadIn, let loop = plan.loop else {
             strip.removeAllAnimations()
             stopRefreshTimer()
+            if isWindowed { refreshContents() }
             return
         }
         if startTime == nil { startTime = CACurrentMediaTime() }
