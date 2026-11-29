@@ -6,7 +6,7 @@ Statuses: `todo`, `in progress`, `done`.
 
 | # | Phase | Status | Commit | Notes |
 |---|---|---|---|---|
-| M1 | The stage | done | (see Log) | Editing and the shout are one portrait-locked place. `make build` (no warnings), `make test` (151 tests / 21 suites, `Test-SilentShout-2026.11.29_16-38-08-+1300`), `make test-ui` twice in a row (37 cases: 36 pass, the recording aid skips; 0 failures: `Test-SilentShout-2026.11.29_16-38-46-+1300`, `..._16-56-13-+1300`). Recordings and stills in iCloud `Claude/silent-shout-rewrite/modernize/m1/`. See "M1 notes" below for the stage's API, how Options hands off, the recording tool, test hooks and helpers, and what is left imperfect. |
+| M1 | The stage | done | c2e9a62 | Editing and the shout are one portrait-locked place. `make build` (no warnings), `make test` (151 tests / 21 suites, `Test-SilentShout-2026.11.29_16-38-08-+1300`), `make test-ui` twice in a row (37 cases: 36 pass, the recording aid skips; 0 failures: `Test-SilentShout-2026.11.29_16-38-46-+1300`, `..._16-56-13-+1300`). Recordings and stills in iCloud `Claude/silent-shout-rewrite/modernize/m1/`. See "M1 notes" below for the stage's API, how Options hands off, the recording tool, test hooks and helpers, and what is left imperfect. |
 | M2 | Options | todo | | |
 | M3 | Polish and proof | todo | | |
 | M4 | Internal TestFlight build (main session) | todo | | Bump version/build, `make upload`, confirm VALID. |
@@ -32,4 +32,4 @@ Statuses: `todo`, `in progress`, `done`.
 ## Log
 
 - 2026-11-29: branch `modernize` created from `swift-rewrite` (f933987 + docs); issue #5 opened; design direction and plan written.
-- 2026-11-29: M1 done: the stage (portrait-locked; card turns and grows into the sign; glass controls and inline export; composer over Editing; glass text bar); `make record`; CHANGES.md started.
+- 2026-11-29: M1 done (c2e9a62): the stage (portrait-locked; card turns and grows into the sign; glass controls and inline export; composer over Editing; glass text bar); `make record`; CHANGES.md started.
