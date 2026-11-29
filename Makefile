@@ -49,10 +49,12 @@ test-ui: sim-device ## Run the XCUITest UI tests (slower; UI_ONLY=<target/class[
 # Films one stage scenario with `simctl io recordVideo` on the pool device, inside the lane's
 # `run`, and cuts frame sheets around each step for review. Runs only
 # SilentShoutUITests/StageRecordingTests, which the normal suite skips. Scenarios: turn,
-# done-back, half-turn, controls, scroll, reversal, marquee (the last also samples CPU).
+# done-back, half-turn, controls, scroll, reversal, marquee (the last also samples CPU), and on
+# Options: options-launch, options-swipe, options-photo, options-help, options-handoff,
+# options-double-back, options-demos.
 # Output in build/recordings/<scenario>/ (see scripts/record.sh).
 SCENARIO ?= turn
-record: sim-device ## Film a stage transition on the simulator (SCENARIO=turn|done-back|half-turn|controls|scroll|reversal|marquee)
+record: sim-device ## Film a transition on the simulator (SCENARIO=turn|done-back|...|options-handoff; see StageRecordingTests)
 	$(SIM_LANE) run -- scripts/record.sh '$(SCENARIO)' 'build/recordings/$(SCENARIO)' '$(SIM_DEST)'
 
 check-sim-lane:

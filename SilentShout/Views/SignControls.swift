@@ -96,23 +96,30 @@ struct SymbolButton: View {
 }
 
 /// A round glass button holding one SF Symbol, 44 pt (DESIGN.md: system glass, system symbols,
-/// at least 44 pt targets).
+/// at least 44 pt targets). `isProminent` draws it as the system draws a prominent glass button
+/// (filled glass in the tint, here white, with a dark glyph); a toggle shows its on state that
+/// way too, as toolbar toggles do.
 struct GlassSymbolButton: View {
     static let size: CGFloat = 44
 
     let symbol: String
+    var isProminent = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: Self.size, height: Self.size)
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
+        // Prominent glass is the system's glass tinted with the tint colour (what
+        // `.glassProminent` draws); applied directly so the button keeps its exact 44 pt.
+        Button(action: action) { label }
+            .buttonStyle(.plain)
+            .glassEffect(isProminent ? .regular.tint(.white).interactive() : .regular.interactive(), in: .circle)
+    }
+
+    private var label: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(isProminent ? AnyShapeStyle(Color.black) : AnyShapeStyle(.primary))
+            .frame(width: Self.size, height: Self.size)
+            .contentShape(Circle())
     }
 }
 

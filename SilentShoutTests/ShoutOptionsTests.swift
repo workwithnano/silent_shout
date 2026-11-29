@@ -64,7 +64,14 @@ struct ShoutOptionsTests {
             == ["bkgrd_texture-previewnotecard", "bkgrd_texture-previewwhiteboard", "bkgrd_texture-previewcardboard"])
         #expect(ShoutTexture.allCases.map(\.carouselImageName)
             == ["icon-texture_notecard", "icon-texture_whiteboard", "icon-texture_cardboard"])
-        #expect(ShoutTexture.cameraCarouselImageName == "icon-texture_camera")
+    }
+
+    /// The paper the hand-off lifts lies inside each photograph's 200x100 art.
+    @Test(arguments: ShoutTexture.allCases)
+    func paperRectsLieInTheArt(texture: ShoutTexture) {
+        let art = CGRect(origin: .zero, size: OptionsLayout.artUnits)
+        #expect(art.contains(texture.carouselPaperRect))
+        #expect(texture.carouselPaperRect.width > 100)
     }
 
     @Test(arguments: [(-1, ShoutTexture.notecard), (0, .notecard), (1, .whiteboard), (2, .cardboard),
@@ -80,17 +87,9 @@ struct ShoutOptionsTests {
         #expect(ShoutSizing.allCases.map(\.rawValue) == [0, 1])
     }
 
-    @Test func sizingAnimationFrames() {
-        #expect(ShoutSizing.frameCount == 40)
+    @Test func sizingDemoLoopIsTheOriginals() {
         #expect(ShoutSizing.animationDuration == 5.0)
-        let scale = ShoutSizing.scaleToFit.frameImageNames
-        #expect(scale.count == 40)
-        #expect(scale.first == "scale_00000")
-        #expect(scale.last == "scale_00039")
-        let scroll = ShoutSizing.scroll.frameImageNames
-        #expect(scroll.count == 40)
-        #expect(scroll.first == "Scroll-Your-Note_00000")
-        #expect(scroll.last == "Scroll-Your-Note_00039")
+        #expect(SizingDemo.loopDuration == 5.0)
     }
 
     /// Index 2 ("swipe") is not offered; a stored 2 clamps to the marquee it shared code with.

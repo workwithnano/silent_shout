@@ -3,15 +3,32 @@ import OSLog
 import SwiftUI
 import UIKit
 
-/// Screens pushed on top of Options (the root). `editing` is the stage: Editing and the shout.
-enum AppRoute: Hashable, Sendable {
+/// The two places on the root: Options, and the stage (Editing and the shout).
+enum AppScreen: String, Sendable {
+    case options
     case editing
 }
 
-/// Where the user is, shared through the environment so any screen can move them: the
-/// navigation stack's path (Options pushes the stage, whose card is Editing; double-back pops
-/// straight to Options), the stage (`ShoutStage`: the card or the sign), and the physical device
-/// orientation, which starts the shout, turns it and leaves it.
+/// Where the paper the hand-off lifts sits in the Background row: which page (a paper, or the
+/// photo print), and its frame on screen. Options reports it; the stage draws the hand-off from it.
+struct RowPaper: Equatable, Sendable {
+    var page: Int
+    var frame: CGRect
+    /// Screen points per art point in the row (the photographs are drawn at this scale).
+    var artScale: CGFloat
+    /// The row's art frame on screen (the whole 200x100 photograph, of which `frame` is the paper).
+    var artFrame: CGRect
+}
+
+/// Where the user is, shared through the environment so any screen can move them: the screen
+/// (Options, or the stage whose card is Editing) and the hand-off between them, the stage
+/// (`ShoutStage`: the card or the sign), and the physical device orientation, which starts the
+/// shout, turns it and leaves it.
+///
+/// Options and the stage are layered on one root (`RootView`); there is no navigation push.
+/// Going to Editing, the chosen paper lifts from the Background row and becomes the card
+/// (`StagePaper` draws it, driven by `screen` through one spring) while Options fades back;
+/// going back reverses it and the paper lands in its row.
 ///
 /// The interface is portrait for the app's whole life (DESIGN.md, "The stage"): nothing here
 /// asks the system to rotate. The app turns its own content from device-orientation
@@ -19,7 +36,44 @@ enum AppRoute: Hashable, Sendable {
 @Observable
 @MainActor
 final class AppNavigation {
-    var path: [AppRoute] = []
+    /// Where the user is going: Options or Editing. Changing it starts the hand-off.
+    private(set) var screen: AppScreen = .options
+
+    /// True from a change of `screen` until the hand-off has finished (its spring has come to
+    /// rest; the row's photograph and the card swap places only then, so the swap is exact).
+    private(set) var isHandoffMoving = false
+
+    /// The paper in the Background row (`OptionsView` keeps it current).
+    var rowPaper: RowPaper?
+
+    /// Options' own state: where the Background row rests once the user has moved it (nil:
+    /// where the settings put it), and whether help is showing.
+    var optionsTexturePage: Int?
+    var showsHelp = false
+
+    /// Reduce Motion: the hand-off is a short cross-fade instead of the move.
+    var reducesMotion = false
+
+    /// Counts drags from the screen's leading edge (`StageView`); Editing goes back to Options
+    /// on each, as a navigation stack's back swipe did (it saves the text first).
+    private(set) var edgeSwipeCount = 0
+
+    /// How far from the leading edge a drag must start, and how far it must go, to count.
+    static let edgeSwipeStartWidth: CGFloat = 24
+    static let edgeSwipeDistance: CGFloat = 60
+
+    /// A drag ended on Editing's table: counts as the back swipe when it started at the leading edge
+    /// and went mostly rightwards, far enough, while Editing is settled.
+    func dragEnded(start: CGPoint, translation: CGSize) {
+        guard isSettledInEditingScreen, !stage.isShouting,
+              start.x <= Self.edgeSwipeStartWidth,
+              translation.width > Self.edgeSwipeDistance,
+              abs(translation.height) < translation.width else { return }
+        edgeSwipeCount += 1
+    }
+
+    @ObservationIgnored private let animator: any StageAnimating
+    @ObservationIgnored private var handoffGeneration = 0
 
     /// The card and the sign: one place, one source of truth for where the paper is.
     let stage: ShoutStage
@@ -45,26 +99,55 @@ final class AppNavigation {
     /// Decides when turning the phone upright leaves the shout (see `ShoutLeaveRule`).
     private var leaveRule: ShoutLeaveRule?
 
-    init(stage: ShoutStage = ShoutStage()) {
+    init(stage: ShoutStage = ShoutStage(), animator: any StageAnimating = SwiftUIStageAnimator()) {
         self.stage = stage
+        self.animator = animator
     }
 
-    var isShowingEditing: Bool { path.last == .editing }
+    /// Editing is the screen (or the hand-off is on its way there).
+    var isShowingEditing: Bool { screen == .editing }
+
+    /// Editing is the screen and the hand-off has finished.
+    var isSettledInEditingScreen: Bool { screen == .editing && !isHandoffMoving }
+
+    /// Options is the screen and the hand-off has finished.
+    var isSettledInOptions: Bool { screen == .options && !isHandoffMoving }
+
+    /// The row's photograph is off the row: the stage draws the paper (in the hand-off or as
+    /// the card). Under Reduce Motion the row keeps it and Options cross-fades with the stage.
+    var isPaperLifted: Bool { !reducesMotion && !isSettledInOptions }
 
     /// True while the shout is up or on its way up (the original's `shouting`).
     var isShouting: Bool { stage.isShouting }
 
+    /// Next: the paper lifts from its row and becomes the Editing card. Allowed during a
+    /// hand-off back to Options, which it reverses.
     func showEditing() {
+        guard screen == .options else { return }
         isReturningToOptions = false
-        path.append(.editing)
+        moveHandoff(to: .editing)
     }
 
-    func popToOptions() {
-        path.removeAll()
+    /// Back to Options: the card returns to its row. Allowed while the paper is the card (not
+    /// during a shout) and during a hand-off to Editing, which it reverses.
+    func showOptions(settled: (@MainActor () -> Void)? = nil) {
+        guard screen == .editing, !stage.isShouting else { return }
+        moveHandoff(to: .options, settled: settled)
     }
 
-    func pop() {
-        _ = path.popLast()
+    private func moveHandoff(to target: AppScreen, settled: (@MainActor () -> Void)? = nil) {
+        handoffGeneration += 1
+        let current = handoffGeneration
+        ShoutLog.logger.log("handoff: to \(target.rawValue, privacy: .public)")
+        animator.animate(reducesMotion ? .fade : .handoff, {
+            screen = target
+            isHandoffMoving = true
+        }, completion: { [weak self] in
+            guard let self, self.handoffGeneration == current else { return }
+            ShoutLog.logger.log("handoff: settled on \(target.rawValue, privacy: .public)")
+            self.isHandoffMoving = false
+            settled?()
+        })
     }
 
     /// The single entry point for starting the shout (Done key or turning the phone on its side
@@ -86,16 +169,22 @@ final class AppNavigation {
 
     /// Leaves the shout: the sign turns back and settles into the card. Back (one step), turning
     /// upright and Messages stay on Editing, which takes the keyboard back as the card settles.
-    /// Double-back pops to Options once the card has settled, as the original popped in the
-    /// dismissal's completion. `settled` runs then too.
+    /// Double-back runs the hand-off back to Options together with the leave (one move from the
+    /// sign to the row; the original popped in the dismissal's completion). `settled` runs once
+    /// the sign has settled.
     func endShout(_ reason: ShoutLeaveReason = .back, settled: (@MainActor () -> Void)? = nil) {
         guard stage.isShouting else { return }
         leaveRule = nil
         isShoutCovered = false
-        if reason == .doubleBack { isReturningToOptions = true }
-        stage.leave(reason) { [weak self] in
-            if reason == .doubleBack { self?.popToOptions() }
+        stage.leave(reason) {
             settled?()
+        }
+        if reason == .doubleBack {
+            // One continuous move: the hand-off back to the row starts with the leave, so the
+            // sign turns and shrinks straight into its place in the Background row, becoming
+            // the card's picture and then the row's on the way, with no stop at the card.
+            isReturningToOptions = true
+            showOptions()
         }
     }
 
@@ -220,24 +309,51 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
-/// The app's root: a navigation stack with the system bar hidden, as the original hid
-/// `UINavigationController`'s bar, starting on Options. Editing and the shout are one screen
-/// pushed on it, the stage (`StageView`).
+/// The app's root: the table, Options, and the stage layered on it (DESIGN.md, "One continuous
+/// space"). Nothing is pushed; `AppNavigation.screen` says which is in front, and the hand-off
+/// moves the chosen paper between them. The table is drawn once, here, so it is continuous
+/// behind both.
 struct RootView: View {
     @State private var navigation = AppNavigation()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Reduce Motion, or the UI tests' stand-in for it.
+    private var reducesMotion: Bool {
+        #if DEBUG
+        if UITestHooks.reducesMotion { return true }
+        #endif
+        return reduceMotion
+    }
 
     var body: some View {
-        NavigationStack(path: $navigation.path) {
+        ZStack {
+            MainBackground()
+            // Always in the tree, so its rows keep their places and pages through the hand-off
+            // (re-created under the keyboard, the rows would start shifted and scroll back);
+            // hidden from touches and VoiceOver while Editing is in front.
             OptionsView()
-                .navigationDestination(for: AppRoute.self) { route in
-                    switch route {
-                    case .editing: StageView()
-                    }
-                }
+            StageView()
         }
+        #if DEBUG
+        .overlay(alignment: .topLeading) {
+            // A few points in the corner, not a full-screen container, so it never stands in
+            // front of the sign in the accessibility order.
+            if UITestHooks.showsShoutState {
+                ShoutStateProbe(navigation: navigation)
+            }
+        }
+        #endif
         // The one place device orientation changes enter the app.
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             navigation.deviceOrientationDidChange(UIDevice.current.orientation)
+        }
+        .onAppear {
+            navigation.reducesMotion = reducesMotion
+            navigation.stage.reducesMotion = reducesMotion
+        }
+        .onChange(of: reduceMotion) { _, _ in
+            navigation.reducesMotion = reducesMotion
+            navigation.stage.reducesMotion = reducesMotion
         }
         .environment(navigation)
         .preferredColorScheme(.dark)

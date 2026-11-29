@@ -10,86 +10,64 @@ enum OptionBlock: Int, CaseIterable, Sendable {
     case sizing = 2
 }
 
-/// Geometry of the Options screen (SPEC.md sections 2.1 and 8), computed from the safe-area
-/// size so it can be unit tested at every iPhone width.
+/// Geometry of the Options screen (DESIGN.md, "Options screen"; SPEC.md sections 2.1 and 8),
+/// computed from the safe-area size so it can be unit tested at every iPhone width.
 ///
-/// The art and the inside of each 139 pt block keep the original point sizes. What changes on
-/// a taller screen is the space between blocks: the area above the button strip is cut into
-/// three equal slots (one 139 pt block each in the 320x460 original) and each block is centred
-/// in its slot, so the original's even vertical rhythm is kept rather than pinned to the top.
-/// Horizontally, the carousel pages are as wide as the screen with the option art centred, as
-/// they were 320 wide on a 320 pt screen; help bubbles keep their offset from that art.
-struct OptionsLayout: Sendable {
+/// The original art (200x100 points per option) scales with the screen width so the objects
+/// read as objects: `artScale` makes it `artWidthFraction` of the width, unless the three rows
+/// would not fit the height above the buttons, which they share evenly (one slot each, the
+/// art and its page indicator centred in the slot). Pages are as wide as the screen, so at rest
+/// a neighbour is never visible. The help callouts point at the place on each object the
+/// original bubbles' tails touched, in art units, so they follow the art at any size.
+struct OptionsLayout: Equatable, Sendable {
     /// The safe-area size the screen is laid out in.
     let size: CGSize
 
-    // Original numbers, in points (MainView.xib).
-    static let originalWidth: CGFloat = 320
-    static let blockHeight: CGFloat = 139
-    /// The paging scroll view inside a block: y 9.5, 100 tall. (The lettering block's 9 is
-    /// one of the half-point XIB accidents PLAN ruling 11 says not to reproduce.)
-    static let carouselTop: CGFloat = 9.5
-    static let carouselHeight: CGFloat = 100
-    static let optionArtSize = CGSize(width: 200, height: 100)
-    /// The page control frame (141, 98, 38, 36): its dots sit on the frame's centre line.
-    static let pageDotsCenterY: CGFloat = 98 + 36 / 2
-    static let buttonSize: CGFloat = 48
-    /// Help at x 6, Next at x 266 (6 from the right edge) on the 320 pt screen.
-    static let buttonSideInset: CGFloat = 6
-    /// Both buttons end at y 455 in the 460 pt content area.
-    static let buttonBottomInset: CGFloat = 5
-    static let bubbleSize = CGSize(width: 103, height: 45)
+    /// The original art's size, in points; everything about an option is measured in it.
+    static let artUnits = CGSize(width: 200, height: 100)
+    /// The art's width as a share of the screen width.
+    static let artWidthFraction: CGFloat = 0.84
+    /// Room under the art for the page indicator (the system control is about 26 pt tall).
+    static let dotsBand: CGFloat = 26
+    /// The page indicator's centre below the art's bottom edge. The art has a few points of
+    /// transparent margin at the bottom, so the dots sit close, as the original's did.
+    static let dotsOffset: CGFloat = 10
+    /// The least space above and below a row's art and dots inside its slot.
+    static let rowPadding: CGFloat = 8
+    /// Help and Next: round glass buttons (`GlassSymbolButton.size`).
+    static let buttonSize: CGFloat = 44
+    /// From the safe area's sides and bottom to the buttons.
+    static let buttonSideInset: CGFloat = 20
+    static let buttonBottomInset: CGFloat = 8
+    /// Space between the rows' region and the buttons.
+    static let buttonGap: CGFloat = 8
 
-    /// Height above the button strip that the three blocks share. Never less than the three
-    /// blocks stacked, which is what the 460 pt original had (blocks end at 417.5, buttons start at 407).
-    var blockRegionHeight: CGFloat {
-        max(size.height - Self.buttonBottomInset - Self.buttonSize, Self.blockHeight * 3)
-    }
+    /// The photo print on the Background row's fourth page, in art units: a 3:2 print the
+    /// width of the notecard stack's paper, centred in the art, with a thin white border.
+    static let printUnits = CGRect(x: 36, y: 7.333, width: 128, height: 85.333)
+    static let printBorderUnits: CGFloat = 4
 
-    var slotHeight: CGFloat { blockRegionHeight / 3 }
-
-    /// A block's frame in the safe area: full width, 139 tall, centred in its slot.
-    func blockFrame(_ block: OptionBlock) -> CGRect {
-        let y = slotHeight * CGFloat(block.rawValue) + (slotHeight - Self.blockHeight) / 2
-        return CGRect(x: 0, y: y, width: size.width, height: Self.blockHeight)
-    }
-
-    /// The carousel's frame inside its block.
-    var carouselFrameInBlock: CGRect {
-        CGRect(x: 0, y: Self.carouselTop, width: size.width, height: Self.carouselHeight)
-    }
-
-    /// Where the current option's 200x100 art sits inside its block when the carousel rests on a page.
-    var optionArtFrameInBlock: CGRect {
-        CGRect(
-            x: (size.width - Self.optionArtSize.width) / 2,
-            y: Self.carouselTop,
-            width: Self.optionArtSize.width,
-            height: Self.optionArtSize.height
-        )
-    }
-
-    /// The help bubble's frame inside its block. SPEC.md section 8 gives the bubbles in the
-    /// 320x460 content area; converted to block coordinates and kept at the same distance from
-    /// the option art they point at (the art's left edge is at x 60 on the 320 pt screen).
-    func bubbleFrameInBlock(_ block: OptionBlock) -> CGRect {
-        let original: CGPoint = switch block {
-        case .font: CGPoint(x: 9, y: 20 - 0.5)
-        case .texture: CGPoint(x: 8, y: 149 - 139.5)
-        case .sizing: CGPoint(x: 8, y: 287 - 278.5)
+    /// Where each original bubble's tail touched its object, as a fraction of the 200x100 art
+    /// (SPEC.md section 8: bubble frames against art at x 60, tail tip 87,32 inside the bubble).
+    /// The Presentation callout points at the brackets' top-left corner instead: at the scaled
+    /// size the original spot puts the body over the bracket.
+    static func calloutTipFraction(_ block: OptionBlock) -> CGPoint {
+        switch block {
+        case .font: CGPoint(x: 0.18, y: 0.425)
+        case .texture: CGPoint(x: 0.175, y: 0.32)
+        case .sizing: CGPoint(x: 0.25, y: 0.2)
         }
-        let artLeftOnOriginal = (Self.originalWidth - Self.optionArtSize.width) / 2
-        let x = optionArtFrameInBlock.minX + (original.x - artLeftOnOriginal)
-        return CGRect(origin: CGPoint(x: x, y: original.y), size: Self.bubbleSize)
     }
 
-    func bubbleFrame(_ block: OptionBlock) -> CGRect {
-        bubbleFrameInBlock(block).offsetBy(dx: 0, dy: blockFrame(block).minY)
-    }
+    /// The least distance from a callout to the safe area's sides.
+    static let calloutSideInset: CGFloat = 12
+    /// The callout's pointer: how far the tip is below the body, and its base width.
+    static let calloutPointerHeight: CGFloat = 9
+    static let calloutPointerWidth: CGFloat = 14
+    /// The body's right edge is this far right of the tip (the pointer leans to the right end).
+    static let calloutTipInset: CGFloat = 9
 
-    func optionArtFrame(_ block: OptionBlock) -> CGRect {
-        optionArtFrameInBlock.offsetBy(dx: 0, dy: blockFrame(block).minY)
-    }
+    // MARK: Rows
 
     var helpButtonFrame: CGRect {
         CGRect(
@@ -108,6 +86,97 @@ struct OptionsLayout: Sendable {
             height: Self.buttonSize
         )
     }
+
+    /// Height above the buttons that the three rows share.
+    var rowRegionHeight: CGFloat {
+        max(helpButtonFrame.minY - Self.buttonGap, 0)
+    }
+
+    var slotHeight: CGFloat { rowRegionHeight / 3 }
+
+    /// Screen points per art point.
+    var artScale: CGFloat {
+        let byWidth = size.width * Self.artWidthFraction / Self.artUnits.width
+        let byHeight = (slotHeight - Self.dotsBand - 2 * Self.rowPadding) / Self.artUnits.height
+        return max(min(byWidth, byHeight), 0)
+    }
+
+    var artSize: CGSize {
+        CGSize(width: Self.artUnits.width * artScale, height: Self.artUnits.height * artScale)
+    }
+
+    /// A row's slot: full width, one third of the region above the buttons.
+    func slotFrame(_ block: OptionBlock) -> CGRect {
+        CGRect(x: 0, y: slotHeight * CGFloat(block.rawValue), width: size.width, height: slotHeight)
+    }
+
+    /// Where the current option's art sits when the carousel rests on a page.
+    func artFrame(_ block: OptionBlock) -> CGRect {
+        let slot = slotFrame(block)
+        let art = artSize
+        let content = art.height + Self.dotsOffset + Self.dotsBand / 2
+        return CGRect(
+            x: (size.width - art.width) / 2,
+            y: slot.minY + (slot.height - content) / 2,
+            width: art.width,
+            height: art.height
+        )
+    }
+
+    /// The carousel: screen-wide pages, the art's height.
+    func carouselFrame(_ block: OptionBlock) -> CGRect {
+        let art = artFrame(block)
+        return CGRect(x: 0, y: art.minY, width: size.width, height: art.height)
+    }
+
+    /// The page indicator's centre.
+    func dotsCenter(_ block: OptionBlock) -> CGPoint {
+        CGPoint(x: size.width / 2, y: artFrame(block).maxY + Self.dotsOffset)
+    }
+
+    /// The page indicator's frame (the system control's own height, `dotsBand`).
+    func dotsFrame(_ block: OptionBlock, width: CGFloat) -> CGRect {
+        let center = dotsCenter(block)
+        return CGRect(x: center.x - width / 2, y: center.y - Self.dotsBand / 2, width: width, height: Self.dotsBand)
+    }
+
+    /// A rectangle given in art units, on screen, for the art of `block`.
+    func artRect(_ units: CGRect, in block: OptionBlock) -> CGRect {
+        let art = artFrame(block)
+        let scale = artScale
+        return CGRect(x: art.minX + units.minX * scale, y: art.minY + units.minY * scale,
+                      width: units.width * scale, height: units.height * scale)
+    }
+
+    /// The photo print on the Background row's fourth page, at rest.
+    var printFrame: CGRect { artRect(Self.printUnits, in: .texture) }
+
+    /// The paper the Options-to-Editing hand-off lifts: the photographed paper on a paper page,
+    /// the print on the photo page.
+    func paperFrame(page: Int) -> CGRect {
+        if page >= BackgroundRow.photoPage { return printFrame }
+        return artRect(ShoutTexture.clamped(page).carouselPaperRect, in: .texture)
+    }
+
+    // MARK: Help callouts
+
+    /// The point each callout's pointer touches: near the leading top of its row's object.
+    func calloutTip(_ block: OptionBlock) -> CGPoint {
+        let art = artFrame(block)
+        let fraction = Self.calloutTipFraction(block)
+        return CGPoint(x: art.minX + art.width * fraction.x, y: art.minY + art.height * fraction.y)
+    }
+
+    /// The callout body's frame for a body of `bodySize`: above and to the left of the tip,
+    /// ending `calloutTipInset` right of it, moved right if it would leave the safe area.
+    func calloutBodyFrame(_ block: OptionBlock, bodySize: CGSize) -> CGRect {
+        let tip = calloutTip(block)
+        var x = tip.x + Self.calloutTipInset - bodySize.width
+        x = max(x, Self.calloutSideInset)
+        x = min(x, size.width - Self.calloutSideInset - bodySize.width)
+        return CGRect(x: x, y: tip.y - Self.calloutPointerHeight - bodySize.height,
+                      width: bodySize.width, height: bodySize.height)
+    }
 }
 
 /// The carousel's page arithmetic (SPEC.md section 3).
@@ -122,18 +191,14 @@ enum CarouselPaging {
         let raw = Int(((offset - pageWidth / 2) / pageWidth).rounded(.down)) + 1
         return min(max(raw, 0), count - 1)
     }
-}
 
-/// The sizing options' 40-frame loops (SPEC.md section 3): 5 s per loop, forever.
-enum SizingAnimation {
-    static let frameCount = ShoutSizing.frameCount
-    static let loopDuration = ShoutSizing.animationDuration
-    static var frameInterval: Double { loopDuration / Double(frameCount) }
+    /// How far from rest a page is while the row scrolls: 0 at rest, 1 a whole page away.
+    /// The scroll transition scales and fades by it.
+    static func scaleWhileScrolling(distance: Double) -> CGFloat {
+        1 - 0.08 * CGFloat(min(abs(distance), 1))
+    }
 
-    /// The frame to show `elapsed` seconds after the loop started.
-    static func frameIndex(elapsed: Double) -> Int {
-        guard elapsed.isFinite, elapsed > 0 else { return 0 }
-        let frame = Int((elapsed / frameInterval).rounded(.down))
-        return frame % frameCount
+    static func opacityWhileScrolling(distance: Double) -> Double {
+        1 - 0.4 * min(abs(distance), 1)
     }
 }

@@ -143,8 +143,11 @@ struct ShoutStageTests {
 struct AppNavigationTests {
     private func navigation(orientation: UIDeviceOrientation = .portrait, onEditing: Bool = true) -> (AppNavigation, RecordingStageAnimator) {
         let animator = RecordingStageAnimator()
-        let navigation = AppNavigation(stage: ShoutStage(animator: animator))
-        if onEditing { navigation.showEditing() }
+        let navigation = AppNavigation(stage: ShoutStage(animator: animator), animator: animator)
+        if onEditing {
+            navigation.showEditing()
+            animator.finishAll()
+        }
         navigation.deviceOrientationDidChange(orientation)
         return (navigation, animator)
     }
@@ -197,7 +200,7 @@ struct AppNavigationTests {
         #expect(navigation.isShouting)
         navigation.deviceOrientationDidChange(.portrait)
         #expect(!navigation.isShouting)
-        #expect(navigation.path == [.editing])
+        #expect(navigation.screen == .editing)
     }
 
     @Test func doneKeyShoutStaysUpWhileThePhoneIsUpright() {
@@ -223,17 +226,17 @@ struct AppNavigationTests {
         #expect(navigation.isShouting, "landscape from the previous shout is not remembered")
     }
 
-    @Test func doubleBackPopsToOptionsOnceTheCardHasSettled() {
+    @Test func doubleBackReturnsToOptionsInOneMove() {
         let (navigation, animator) = navigation()
         navigation.startShout(.done)
         animator.finishAll()
         navigation.endShout(.doubleBack)
         #expect(!navigation.isShouting)
         #expect(navigation.isReturningToOptions)
-        #expect(navigation.path == [.editing], "Editing stays until the card has settled")
+        #expect(navigation.screen == .options, "the hand-off starts with the leave")
         #expect(navigation.startShout(.done) == false, "no new shout on the way to Options")
         animator.finishAll()
-        #expect(navigation.path.isEmpty)
+        #expect(navigation.isSettledInOptions)
         // Editing keeps the keyboard down until it is shown again.
         #expect(navigation.isReturningToOptions)
         navigation.showEditing()
@@ -247,7 +250,7 @@ struct AppNavigationTests {
         navigation.endShout(.back) { settled = true }
         animator.finishAll()
         #expect(settled)
-        #expect(navigation.path == [.editing])
+        #expect(navigation.screen == .editing)
         #expect(!navigation.isReturningToOptions)
     }
 
@@ -256,7 +259,7 @@ struct AppNavigationTests {
         navigation.endShout(.doubleBack)
         #expect(!navigation.isReturningToOptions)
         #expect(animator.pendingCount == 0)
-        #expect(navigation.path == [.editing])
+        #expect(navigation.screen == .editing)
     }
 
     /// Messages: the shout leaves first; until the composer has gone no shout starts.
@@ -275,8 +278,103 @@ struct AppNavigationTests {
         #expect(navigation.startShout(.turn))
     }
 
+    // MARK: The hand-off between Options and Editing
+
+    @Test func nextLiftsThePaperAndSettlesInEditing() {
+        let (navigation, animator) = navigation(onEditing: false)
+        #expect(navigation.isSettledInOptions)
+        #expect(!navigation.isPaperLifted)
+        navigation.showEditing()
+        #expect(navigation.screen == .editing)
+        #expect(navigation.isHandoffMoving)
+        #expect(navigation.isPaperLifted)
+        #expect(animator.kinds.last == .handoff)
+        #expect(!navigation.isSettledInEditingScreen)
+        animator.finishAll()
+        #expect(navigation.isSettledInEditingScreen)
+        #expect(navigation.isPaperLifted, "the card is the stage's while Editing shows")
+    }
+
+    @Test func backReturnsThePaperToItsRow() {
+        let (navigation, animator) = navigation()
+        var settled = false
+        navigation.showOptions { settled = true }
+        #expect(navigation.screen == .options)
+        #expect(navigation.isPaperLifted, "still the stage's until it has landed")
+        #expect(!settled)
+        animator.finishAll()
+        #expect(settled)
+        #expect(navigation.isSettledInOptions)
+        #expect(!navigation.isPaperLifted)
+    }
+
+    /// Either way can be reversed mid-flight; the interrupted move's completion is ignored.
+    @Test func theHandoffReverses() {
+        let (navigation, animator) = navigation(onEditing: false)
+        navigation.showEditing()
+        navigation.showOptions()
+        #expect(navigation.screen == .options)
+        navigation.showEditing()
+        #expect(animator.kinds.suffix(3) == [.handoff, .handoff, .handoff])
+        animator.finishAll()
+        #expect(navigation.isSettledInEditingScreen)
+        navigation.showEditing()
+        #expect(animator.pendingCount == 0, "already there")
+    }
+
+    @Test func noReturnToOptionsDuringAShout() {
+        let (navigation, animator) = navigation()
+        navigation.startShout(.done)
+        navigation.showOptions()
+        #expect(navigation.screen == .editing)
+        animator.finishAll()
+        #expect(navigation.isShouting)
+    }
+
+    /// Double-back: the leave and the hand-off run together, one move from the sign to the row.
+    @Test func doubleBackRunsTheLeaveAndTheHandoffTogether() {
+        let (navigation, animator) = navigation()
+        navigation.startShout(.done)
+        animator.finishAll()
+        var settled = false
+        navigation.endShout(.doubleBack) { settled = true }
+        #expect(animator.kinds.suffix(2) == [.move, .handoff])
+        #expect(navigation.isHandoffMoving)
+        animator.finishAll()
+        #expect(settled)
+        #expect(navigation.isSettledInOptions)
+    }
+
+    /// A drag from the leading edge of settled Editing counts as the back swipe; others do not.
+    @Test func edgeSwipeCountsOnlyFromTheEdgeOfSettledEditing() {
+        let (navigation, animator) = navigation(onEditing: false)
+        navigation.dragEnded(start: CGPoint(x: 4, y: 300), translation: CGSize(width: 200, height: 10))
+        #expect(navigation.edgeSwipeCount == 0, "not on Options")
+        navigation.showEditing()
+        navigation.dragEnded(start: CGPoint(x: 4, y: 300), translation: CGSize(width: 200, height: 10))
+        #expect(navigation.edgeSwipeCount == 0, "not during the hand-off")
+        animator.finishAll()
+        navigation.dragEnded(start: CGPoint(x: 120, y: 300), translation: CGSize(width: 200, height: 10))
+        navigation.dragEnded(start: CGPoint(x: 4, y: 300), translation: CGSize(width: 30, height: 0))
+        navigation.dragEnded(start: CGPoint(x: 4, y: 300), translation: CGSize(width: 100, height: 160))
+        #expect(navigation.edgeSwipeCount == 0, "mid-screen, too short, or mostly vertical")
+        navigation.dragEnded(start: CGPoint(x: 4, y: 300), translation: CGSize(width: 200, height: 10))
+        #expect(navigation.edgeSwipeCount == 1)
+        navigation.startShout(.done)
+        navigation.dragEnded(start: CGPoint(x: 4, y: 300), translation: CGSize(width: 200, height: 10))
+        #expect(navigation.edgeSwipeCount == 1, "not during a shout")
+    }
+
+    @Test func reduceMotionCrossFades() {
+        let (navigation, animator) = navigation(onEditing: false)
+        navigation.reducesMotion = true
+        navigation.showEditing()
+        #expect(animator.kinds.last == .fade)
+        #expect(!navigation.isPaperLifted, "the row keeps its photograph; the screens cross-fade")
+    }
+
     @Test func recordsDeviceOrientation() {
-        let navigation = AppNavigation(stage: ShoutStage(animator: RecordingStageAnimator()))
+        let navigation = AppNavigation(stage: ShoutStage(animator: RecordingStageAnimator()), animator: RecordingStageAnimator())
         #expect(navigation.deviceOrientation == .unknown)
         navigation.deviceOrientationDidChange(.landscapeLeft)
         #expect(navigation.deviceOrientation == .landscapeLeft)

@@ -120,8 +120,16 @@ enum ShoutTexture: Int, StoredOption {
         }
     }
 
-    /// The art of the camera entry 1.0.1 appended after the textures (SPEC.md section 9).
-    static let cameraCarouselImageName = "icon-texture_camera"
+    /// The paper in the carousel art (200x100 points, measured from the @2x files' opaque
+    /// pixels): the photographed stack or board without its soft edge. The Options-to-Editing
+    /// hand-off moves this rectangle to the Editing card.
+    var carouselPaperRect: CGRect {
+        switch self {
+        case .notecard: CGRect(x: 31.5, y: 2, width: 141, height: 96.5)
+        case .whiteboard: CGRect(x: 38, y: 1.5, width: 123, height: 93.5)
+        case .cardboard: CGRect(x: 17.5, y: 3.5, width: 149, height: 87)
+        }
+    }
 }
 
 /// The "presentation" carousel (UserDefaults key `lettering`). SPEC.md sections 2.3 and 3.
@@ -129,16 +137,8 @@ enum ShoutSizing: Int, StoredOption {
     case scaleToFit = 0
     case scroll = 1
 
-    static let frameCount = 40
-    /// One loop of the carousel animation: 40 frames in 5 s (8 fps), repeating forever.
+    /// One loop of the carousel's demonstration, as the original's 40 frames at 8 fps.
     static let animationDuration: Double = 5.0
-
-    var framePrefix: String {
-        switch self {
-        case .scaleToFit: "scale_"
-        case .scroll: "Scroll-Your-Note_"
-        }
-    }
 
     /// Spoken by VoiceOver; the words the animations themselves show.
     var accessibilityName: String {
@@ -146,11 +146,6 @@ enum ShoutSizing: Int, StoredOption {
         case .scaleToFit: "Scale your note"
         case .scroll: "Scroll your note"
         }
-    }
-
-    /// `scale_00000` ... `scale_00039`, or the `Scroll-Your-Note_` equivalents.
-    var frameImageNames: [String] {
-        (0..<Self.frameCount).map { framePrefix + String(format: "%05d", $0) }
     }
 }
 

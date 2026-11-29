@@ -231,7 +231,7 @@ final class PhotoBackgroundTests {
         #expect(!relaunched.useLastPhoto())
     }
 
-    /// Choosing a texture switches back; the photo stays stored for "Use Last Photo".
+    /// Choosing a texture switches back; the photo stays stored for the photo page.
     @Test func textureSwitchesBackAndLastPhotoReturns() throws {
         let settings = ShoutSettings(defaults: defaults, photoStore: store)
         try settings.usePhoto(photo)
@@ -248,6 +248,33 @@ final class PhotoBackgroundTests {
         #expect(relaunched.useLastPhoto())
         #expect(relaunched.usesPhoto)
         #expect(relaunched.background.id == id)
+    }
+
+    /// A stored photo that is not the background is still loaded, for the photo page's print.
+    @Test func storedPhotoLoadsWhileAPaperIsTheBackground() throws {
+        let settings = ShoutSettings(defaults: defaults, photoStore: store)
+        try settings.usePhoto(photo)
+        settings.useTexture(.cardboard)
+        let relaunched = ShoutSettings(defaults: defaults, photoStore: store)
+        #expect(!relaunched.usesPhoto)
+        #expect(relaunched.hasStoredPhoto)
+        #expect(relaunched.photoThumbnail != nil)
+        #expect(relaunched.background.id == ShoutTexture.cardboard.shoutImageName)
+    }
+
+    /// Remove Photo deletes the file and falls back to the paper.
+    @Test func removePhotoDeletesItAndFallsBack() throws {
+        let settings = ShoutSettings(defaults: defaults, photoStore: store)
+        settings.texture = .whiteboard
+        try settings.usePhoto(photo)
+        settings.removePhoto()
+        #expect(!store.hasPhoto)
+        #expect(!settings.usesPhoto)
+        #expect(!settings.hasStoredPhoto)
+        #expect(settings.photoThumbnail == nil)
+        #expect(settings.background.id == ShoutTexture.whiteboard.shoutImageName)
+        #expect(!defaults.bool(forKey: ShoutSettings.Key.photoBackground))
+        #expect(!settings.useLastPhoto())
     }
 
     /// The photo key does not change how `texture` is read: 3 still clamps to cardboard.
@@ -303,7 +330,7 @@ struct ShoutCoveredLeaveTests {
     /// Through `AppNavigation`: covered, turning upright keeps the shout; uncovering leaves.
     @MainActor
     @Test func navigationHoldsTheShoutWhileCovered() {
-        let navigation = AppNavigation(stage: ShoutStage(animator: RecordingStageAnimator()))
+        let navigation = AppNavigation(stage: ShoutStage(animator: RecordingStageAnimator()), animator: RecordingStageAnimator())
         navigation.showEditing()
         navigation.deviceOrientationDidChange(.landscapeLeft)
         #expect(navigation.startShout(.turn))
@@ -316,7 +343,7 @@ struct ShoutCoveredLeaveTests {
 
     @MainActor
     @Test func navigationLeavesUncoveredAsBefore() {
-        let navigation = AppNavigation(stage: ShoutStage(animator: RecordingStageAnimator()))
+        let navigation = AppNavigation(stage: ShoutStage(animator: RecordingStageAnimator()), animator: RecordingStageAnimator())
         navigation.showEditing()
         navigation.deviceOrientationDidChange(.landscapeRight)
         #expect(navigation.startShout(.turn))

@@ -12,15 +12,15 @@ struct OptionCarouselTests {
     @MainActor
     final class Model {
         var width: CGFloat
-        var font: ShoutFont
-        var restingPage: Int?
-        /// Every value the carousel wrote to its selection.
-        var writes: [ShoutFont] = []
+        var count: Int
+        var page: Int
+        /// Every page the carousel reported.
+        var writes: [Int] = []
 
-        init(width: CGFloat, font: ShoutFont, restingPage: Int? = nil) {
+        init(width: CGFloat, count: Int = 3, page: Int) {
             self.width = width
-            self.font = font
-            self.restingPage = restingPage
+            self.count = count
+            self.page = page
         }
     }
 
@@ -32,13 +32,18 @@ struct OptionCarouselTests {
                 title: "Writing tool",
                 identifier: "carousel",
                 pageWidth: model.width,
-                selection: Binding(get: { model.font }, set: { model.font = $0; model.writes.append($0) }),
-                restingPage: model.restingPage,
-                accessibilityName: \.accessibilityName
-            ) { font in
-                Image(font.carouselImageName)
-            } trailing: {
-                EmptyView()
+                pageHeight: 100,
+                count: model.count,
+                page: model.page,
+                value: "",
+                dotsIdentifier: "dots",
+                dotsOffset: 10,
+                onChange: { page in
+                    model.page = page
+                    model.writes.append(page)
+                }
+            ) { page in
+                Image(ShoutFont.clamped(page).carouselImageName)
             }
         }
     }
@@ -82,20 +87,20 @@ struct OptionCarouselTests {
         abs(value - expected) < 1
     }
 
-    @Test(arguments: [CGFloat(320), 375, 402, 440], ShoutFont.allCases)
-    func startsOnTheStoredPage(width: CGFloat, font: ShoutFont) throws {
-        let model = Model(width: width, font: font)
+    @Test(arguments: [CGFloat(320), 375, 402, 440], [0, 1, 2])
+    func startsOnTheStoredPage(width: CGFloat, page: Int) throws {
+        let model = Model(width: width, page: page)
         let host = try Host(model)
         defer { host.close() }
         let scrollView = try #require(host.scrollView)
-        #expect(Self.isClose(scrollView.contentOffset.x, width * CGFloat(font.rawValue)))
+        #expect(Self.isClose(scrollView.contentOffset.x, width * CGFloat(page)))
         #expect(model.writes.isEmpty, "positioning is not a choice")
     }
 
     /// The first layout pass can come before the page width is known (0); the carousel still
     /// ends on the stored page once it is.
     @Test func startsOnTheStoredPageWhenTheWidthArrivesLate() throws {
-        let model = Model(width: 0, font: .keyboard)
+        let model = Model(width: 0, page: 2)
         let host = try Host(model)
         defer { host.close() }
         model.width = 402
@@ -106,15 +111,26 @@ struct OptionCarouselTests {
         #expect(model.writes.isEmpty)
     }
 
-    /// The texture carousel rests on its last page while the photo is the background, whatever
-    /// texture is stored underneath.
-    @Test func restingPageWinsOverTheSelection() throws {
-        let model = Model(width: 402, font: .pencil, restingPage: 2)
+    /// The Background row has four pages; with the photo in use it starts on the fourth.
+    @Test(arguments: [CGFloat(375), 402, 440])
+    func startsOnThePhotoPage(width: CGFloat) throws {
+        let model = Model(width: width, count: BackgroundRow.pageCount, page: BackgroundRow.photoPage)
         let host = try Host(model)
         defer { host.close() }
         let scrollView = try #require(host.scrollView)
-        #expect(Self.isClose(scrollView.contentOffset.x, 402 * 2))
+        #expect(Self.isClose(scrollView.contentSize.width, width * 4))
+        #expect(Self.isClose(scrollView.contentOffset.x, width * 3))
         #expect(model.writes.isEmpty)
-        #expect(model.font == .pencil)
+    }
+
+    /// Paging is view aligned with one page per swipe, and pages are the row's full width, so
+    /// at rest no neighbour shows: every resting offset is a whole page.
+    @Test func pagesAreTheRowsWidth() throws {
+        let model = Model(width: 402, count: 4, page: 1)
+        let host = try Host(model)
+        defer { host.close() }
+        let scrollView = try #require(host.scrollView)
+        #expect(Self.isClose(scrollView.bounds.width, 402))
+        #expect(Self.isClose(scrollView.contentOffset.x.truncatingRemainder(dividingBy: 402), 0))
     }
 }

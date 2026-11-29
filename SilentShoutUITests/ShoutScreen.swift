@@ -99,8 +99,16 @@ struct ShoutScreen {
     /// for the sign to be up and still first, so the picture is settled for anything after.
     func showControls(file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(waitUntilPresented(), "the sign is up", file: file, line: line)
-        text.tap()
+        tapSign()
         XCTAssertTrue(waitForControls(visible: true), "a tap shows the controls", file: file, line: line)
+    }
+
+    /// A real touch in the middle of the sign (away from the controls at its edge). Not
+    /// `text.tap()`: the sign is one full-screen element, and XCUITest picks its own point on it,
+    /// outside anything it thinks lies in front (a full-size layout container does, in its
+    /// view), which lands on the status bar or the home indicator.
+    func tapSign() {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     /// Taps a control with a real touch at the centre of its accessibility frame. The control

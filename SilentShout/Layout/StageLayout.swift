@@ -95,17 +95,57 @@ struct StageLayout: Equatable, Sendable {
     /// The paper at `progress` (0: the card in Editing, 1: the full-screen sign) turned by
     /// `rotationDegrees`. Progress outside 0...1 (a spring's overshoot) extends the same lines.
     func paper(progress: CGFloat, rotationDegrees: Double) -> Paper {
-        let card = cardFrame
-        let window = cardWindow
+        paper(progress: progress, rotationDegrees: rotationDegrees, card: cardFrame)
+    }
+
+    /// The same move, starting from the card at `card` instead of `cardFrame` (the hand-off
+    /// from Options passes the card's frame on its way from the row). The sign's picture
+    /// aspect-fills `card` with the canvas window: the scale is the larger of the two ratios, so
+    /// the window is never larger than the canvas, and at `cardFrame` it is exactly the canvas.
+    func paper(progress: CGFloat, rotationDegrees: Double, card: CGRect) -> Paper {
+        let canvasWindow = cardWindow
         let size = signSize
-        let width = lerp(window.width, size.width, progress)
-        let height = lerp(window.height, size.height, progress)
+        let startScale: CGFloat = if canvasWindow.width > 0, canvasWindow.height > 0 {
+            max(card.width / canvasWindow.width, card.height / canvasWindow.height)
+        } else { 0 }
+        let startWidth = startScale > 0 ? card.width / startScale : canvasWindow.width
+        let startHeight = startScale > 0 ? card.height / startScale : canvasWindow.height
+        let width = lerp(startWidth, size.width, progress)
+        let height = lerp(startHeight, size.height, progress)
         return Paper(
             center: CGPoint(x: lerp(card.midX, screenCenter.x, progress), y: lerp(card.midY, screenCenter.y, progress)),
-            scale: lerp(cardScale, 1, progress),
+            scale: lerp(startScale, 1, progress),
             rotationDegrees: rotationDegrees,
             window: CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height)
         )
+    }
+
+    // MARK: The hand-off from Options
+
+    /// The card's frame during the Options-to-Editing hand-off: `handoff` 0 is the paper in the
+    /// Background row (`rowFrame`, screen points), 1 is the Editing card. A straight line, so the
+    /// spring driving `handoff` moves and resizes it in one piece, and a reversal retraces it.
+    func handoffCardFrame(_ handoff: CGFloat, from rowFrame: CGRect) -> CGRect {
+        let card = cardFrame
+        return CGRect(
+            x: lerp(rowFrame.minX, card.minX, handoff),
+            y: lerp(rowFrame.minY, card.minY, handoff),
+            width: lerp(rowFrame.width, card.width, handoff),
+            height: lerp(rowFrame.height, card.height, handoff)
+        )
+    }
+
+    /// The row's picture of the paper (the photographed stack or board, or the print) and the
+    /// card's picture of it (the sign's own rendering) are two pictures of one object, so the
+    /// hand-off blends them while they share one moving frame. The card comes in over the stack
+    /// first (the card is opaque, so the table never shows through where both are), then the
+    /// stack's edges go: at no moment are both fully shown with nothing between, or neither.
+    static func handoffCardOpacity(_ handoff: CGFloat) -> CGFloat {
+        smoothstep((handoff - 0.08) / 0.5)
+    }
+
+    static func handoffStackOpacity(_ handoff: CGFloat) -> CGFloat {
+        1 - smoothstep((handoff - 0.42) / 0.46)
     }
 
     /// The paper's frame on screen when it is not turned (Editing): the card at progress 0.
@@ -177,4 +217,10 @@ struct StageLayout: Equatable, Sendable {
 
 private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat {
     a + (b - a) * t
+}
+
+/// 0 below 0, 1 above 1, smooth in between.
+private func smoothstep(_ x: CGFloat) -> CGFloat {
+    let t = min(max(x, 0), 1)
+    return t * t * (3 - 2 * t)
 }

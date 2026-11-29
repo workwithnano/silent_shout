@@ -43,10 +43,10 @@ final class ShoutExportTests: XCTestCase {
         XCTAssertGreaterThan(shout.saveToCameraRoll.frame.height, shout.saveToCameraRoll.frame.width, "a labelled button laid along the turned sign")
         XCTAssertFalse(shout.sendInMessages.exists, "the simulator cannot send messages, so the choice is not there")
 
-        shout.text.tap()
+        shout.tapSign()
         XCTAssertTrue(shout.waitForExport(expanded: false), "a tap elsewhere folds the choices back")
         XCTAssertTrue(shout.waitForControls(visible: true), "and leaves the controls showing")
-        shout.text.tap()
+        shout.tapSign()
         XCTAssertTrue(shout.waitForControls(visible: false), "the next tap hides them")
 
         // Shown again, export starts folded.

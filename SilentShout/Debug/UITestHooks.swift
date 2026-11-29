@@ -125,37 +125,51 @@ final class FakeMessageComposer: MessageComposing {
     }
 }
 
-/// Invisible elements on the stage that report its state, so UI tests wait on the app rather
-/// than on time:
+/// Invisible elements on the root that report the app's state, so UI tests wait on the app
+/// rather than on time:
 ///
-/// - `debug.shoutState`: the device orientation the app last received and the stage's phase,
-///   for example "landscapeLeft shouting", "portrait leaving" or "portrait editing" (settled).
+/// - `debug.shoutState`: the device orientation the app last received and where the paper is:
+///   "shouting", "leaving" (the sign settling back), "editing" (the card settled in Editing, the
+///   hand-off finished) or "options" (Options, or the hand-off between the two), for example
+///   "landscapeLeft shouting" or "portrait editing".
 /// - `debug.shoutPresented`: "presented" once the sign is up and still (the move or half turn
-///   has finished), "presenting" while it moves, "none" in Editing.
+///   has finished), "presenting" while it moves, "none" otherwise.
 /// - `debug.shoutSide`: the side the sign faces (`landscapeLeft`, `landscapeRight`) or "none".
+/// - `debug.screen`: "options" or "editing" once the hand-off has settled there, "toOptions" or
+///   "toEditing" while it moves.
 struct ShoutStateProbe: View {
     static let identifier = "debug.shoutState"
     static let presentedIdentifier = "debug.shoutPresented"
     static let sideIdentifier = "debug.shoutSide"
+    static let screenIdentifier = "debug.screen"
 
-    let orientation: UIDeviceOrientation
-    let stage: ShoutStage
-    /// The stage's measured geometry, for diagnosing layout from a test log.
-    var geometry = ""
+    let navigation: AppNavigation
+
+    private var stage: ShoutStage { navigation.stage }
 
     var body: some View {
         HStack(spacing: 0) {
-            element("Shout state", Self.identifier, "\(ShoutOrientationRule.name(of: orientation)) \(status)")
+            element("Shout state", Self.identifier, "\(ShoutOrientationRule.name(of: navigation.deviceOrientation)) \(status)")
             element("Shout presentation", Self.presentedIdentifier, stage.isShouting ? (stage.isMoving ? "presenting" : "presented") : "none")
             element("Shout side", Self.sideIdentifier, stage.side?.rawValue ?? "none")
-            element("Stage geometry", "debug.stageGeometry", geometry)
+            element("Screen", Self.screenIdentifier, screen)
         }
         .allowsHitTesting(false)
     }
 
     private var status: String {
         if stage.isShouting { return "shouting" }
-        return stage.isMoving ? "leaving" : "editing"
+        if stage.isMoving { return "leaving" }
+        return navigation.isSettledInEditingScreen ? "editing" : "options"
+    }
+
+    private var screen: String {
+        switch (navigation.screen, navigation.isHandoffMoving) {
+        case (.options, false): "options"
+        case (.editing, false): "editing"
+        case (.options, true): "toOptions"
+        case (.editing, true): "toEditing"
+        }
     }
 
     private func element(_ label: String, _ identifier: String, _ value: String) -> some View {

@@ -20,6 +20,13 @@ import XCTest
 /// button), `half-turn` (one side to the other), `controls` (controls in, export expanded and
 /// folded, controls out), `scroll` (scroll mode through a start and a leave), `reversal` (turned
 /// back mid-move, twice), `marquee` (scroll mode held for 14 s, for CPU samples).
+///
+/// Options scenarios (M2): `options-launch` (launch to the settled Options screen),
+/// `options-swipe` (each row swiped, the Background row onto and off the photo page),
+/// `options-photo` (the print's menu and a photo arriving on it), `options-help` (help on and
+/// off), `options-handoff` (Options to Editing and back, for a paper and for the photo),
+/// `options-double-back` (the shout, double-back, landing on Options), `options-demos` (each
+/// sizing demo for a full loop).
 final class StageRecordingTests: XCTestCase {
     static let shortMessage = "Over here!"
     static let longMessage = "Happy birthday Sam! We are over here by the cake"
@@ -36,6 +43,10 @@ final class StageRecordingTests: XCTestCase {
         continueAfterFailure = false
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         XCUIDevice.shared.orientation = .portrait
+        if scenario.hasPrefix("options-") {
+            try recordOptions(scenario)
+            return
+        }
 
         let scroll = scenario == "scroll" || scenario == "marquee"
         let app = XCUIApplication.optionsApp(font: scroll ? 1 : 0, texture: 0, lettering: scroll ? 1 : 0)
@@ -65,7 +76,7 @@ final class StageRecordingTests: XCTestCase {
             quiet()
             XCTAssertTrue(shout.waitUntilPresented())
             hold(1)
-            shout.text.tap()
+            shout.tapSign()
             quiet()
             XCTAssertTrue(shout.waitForControls(visible: true))
             hold(0.6)
@@ -90,7 +101,7 @@ final class StageRecordingTests: XCTestCase {
             try turn(to: .landscapeRight, mark: "start", shout: shout)
             hold(0.6)
             try mark("controls-in")
-            shout.text.tap()
+            shout.tapSign()
             quiet()
             XCTAssertTrue(shout.waitForControls(visible: true))
             hold(0.8)
@@ -100,12 +111,12 @@ final class StageRecordingTests: XCTestCase {
             XCTAssertTrue(shout.waitForExport(expanded: true))
             hold(0.8)
             try mark("export-collapse")
-            shout.text.tap()
+            shout.tapSign()
             quiet()
             XCTAssertTrue(shout.waitForExport(expanded: false))
             hold(0.8)
             try mark("controls-out")
-            shout.text.tap()
+            shout.tapSign()
             quiet()
             XCTAssertTrue(shout.waitForControls(visible: false))
         case "scroll":
@@ -147,6 +158,145 @@ final class StageRecordingTests: XCTestCase {
         hold(1)
         try write("done")
         app.terminate()
+    }
+
+    // MARK: Options scenarios
+
+    @MainActor
+    private func recordOptions(_ scenario: String) throws {
+        let app = XCUIApplication.optionsApp(reset: true)
+        app.launchArguments.append("-UITestPhotoFixture")
+        let options = OptionsScreen(app: app)
+        if scenario == "options-launch" {
+            try write("ready")
+            XCTAssertTrue(waitForFile("recording", timeout: 60), "the script started the recorder")
+            hold(1)
+            try mark("launch")
+            app.launch()
+            XCTAssertTrue(options.carousel("font").waitForExistence(timeout: 30))
+            quiet()
+            XCTAssertTrue(options.waitForScreen("options"))
+            hold(1)
+            try write("done")
+            app.terminate()
+            return
+        }
+        app.launch()
+        XCTAssertTrue(options.carousel("font").waitForExistence(timeout: 30))
+        XCTAssertTrue(options.waitForScreen("options"))
+
+        switch scenario {
+        case "options-handoff":
+            // The text the card shows, typed before filming.
+            let editing = EditingScreen(app: app)
+            options.nextButton.tap()
+            XCTAssertTrue(editing.waitForFocus())
+            editing.textField.typeText(Self.shortMessage)
+            editing.backButton.tap()
+            XCTAssertTrue(options.waitForScreen("options"))
+        case "options-double-back":
+            let editing = EditingScreen(app: app)
+            options.nextButton.tap()
+            XCTAssertTrue(editing.waitForFocus())
+            editing.textField.typeText(Self.shortMessage)
+            editing.textField.typeText("\n")
+            let shout = ShoutScreen(app: app)
+            shout.showControls()
+        default:
+            break
+        }
+
+        try write("ready")
+        XCTAssertTrue(waitForFile("recording", timeout: 60), "the script started the recorder")
+        hold(1)
+
+        switch scenario {
+        case "options-swipe":
+            try swipe(options, "font", left: true, mark: "font-left")
+            try swipe(options, "font", left: false, mark: "font-right")
+            try swipe(options, "lettering", left: true, mark: "lettering-left")
+            for step in 1...3 {
+                try swipe(options, "texture", left: true, mark: "texture-left-\(step)")
+            }
+            try swipe(options, "texture", left: false, mark: "texture-off-photo")
+        case "options-photo":
+            for _ in 1...3 { options.carousel("texture").swipeLeft(); quiet() }
+            XCTAssertTrue(options.waitForValue("No photo", of: "texture"))
+            try mark("menu")
+            options.photoPrint.tap()
+            quiet()
+            XCTAssertTrue(options.choosePhoto.waitForExistence(timeout: 5))
+            hold(0.5)
+            try mark("choose")
+            options.choosePhoto.tap()
+            quiet()
+            XCTAssertTrue(options.waitForValue("Photo", of: "texture"))
+        case "options-help":
+            try mark("help-on")
+            options.helpButton.tap()
+            quiet()
+            XCTAssertTrue(options.bubble("lettering").exists)
+            hold(1)
+            try mark("help-off")
+            options.helpButton.tap()
+            quiet()
+            XCTAssertFalse(options.bubble("lettering").exists)
+        case "options-handoff":
+            let editing = EditingScreen(app: app)
+            try mark("next")
+            options.nextButton.tap()
+            quiet()
+            XCTAssertTrue(options.waitForScreen("editing"))
+            hold(1)
+            try mark("back")
+            editing.backButton.tap()
+            quiet()
+            XCTAssertTrue(options.waitForScreen("options"))
+            // The photo: onto the photo page, choose the photo, then the same there and back.
+            for _ in 1...3 { options.carousel("texture").swipeLeft(); quiet() }
+            options.photoPrint.tap()
+            XCTAssertTrue(options.choosePhoto.waitForExistence(timeout: 5))
+            options.choosePhoto.tap()
+            XCTAssertTrue(options.waitForValue("Photo", of: "texture"))
+            hold(1)
+            try mark("next-photo")
+            options.nextButton.tap()
+            quiet()
+            XCTAssertTrue(options.waitForScreen("editing"))
+            hold(1)
+            try mark("back-photo")
+            editing.backButton.tap()
+            quiet()
+            XCTAssertTrue(options.waitForScreen("options"))
+        case "options-double-back":
+            let shout = ShoutScreen(app: app)
+            try mark("double-back")
+            shout.press(shout.doubleBack)
+            quiet()
+            hold(1)
+            XCTAssertTrue(options.waitForScreen("options"))
+        case "options-demos":
+            // Holding for the camera: a full loop of each demo.
+            hold(5.5)
+            try mark("to-scroll")
+            options.carousel("lettering").swipeLeft()
+            quiet()
+            XCTAssertTrue(options.waitForValue("Scroll your note", of: "lettering"))
+            hold(5)
+        default:
+            XCTFail("unknown scenario \(scenario)")
+        }
+        hold(1)
+        try write("done")
+        app.terminate()
+    }
+
+    @MainActor
+    private func swipe(_ options: OptionsScreen, _ key: String, left: Bool, mark name: String) throws {
+        try mark(name)
+        if left { options.carousel(key).swipeLeft() } else { options.carousel(key).swipeRight() }
+        quiet()
+        hold(0.3)
     }
 
     /// Turns the phone and waits until the stage has settled where that turn takes it.

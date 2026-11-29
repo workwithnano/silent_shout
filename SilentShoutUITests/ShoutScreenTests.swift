@@ -32,8 +32,16 @@ final class ShoutScreenTests: XCTestCase {
         XCTAssertTrue(shout.waitUntilPresented())
         XCTAssertEqual(shout.side.value as? String, "landscapeLeft", "on its side as interface landscape right")
         XCTAssertEqual(shout.text.value as? String, "", "fit mode does not scroll")
-        XCTAssertFalse(editing.textField.isHittable, "the sign covers Editing")
         XCTAssertTrue(shout.waitForControls(visible: false), "the controls start hidden")
+        // The sign covers Editing: a touch where the text field was lands on the sign.
+        // (XCUITest's own `isHittable` is no guide here: it reads the accessibility order, in
+        // which the field, lowest on the screen, now comes after the full-screen sign.)
+        let field = editing.textField.frame
+        let appWindow = shout.app.windows.firstMatch
+        appWindow.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: field.midX, dy: field.midY)).tap()
+        XCTAssertTrue(shout.waitForControls(visible: true), "the touch reached the sign")
+        appWindow.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: field.midX, dy: field.midY)).tap()
+        XCTAssertTrue(shout.waitForControls(visible: false))
 
         shout.showControls()
         XCTAssertEqual(shout.back.label, "Back 1 Step")
@@ -74,7 +82,8 @@ final class ShoutScreenTests: XCTestCase {
         XCTAssertTrue(shout.waitUntilGone())
         let next = app.buttons["options.next"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
-        XCTAssertTrue(editing.waitUntilGone(editing.textField), "Editing was popped")
+        XCTAssertTrue(editing.waitUntilGone(editing.textField), "Editing was left")
+        XCTAssertTrue(OptionsScreen(app: app).waitForScreen("options"), "the card landed in its row")
         XCTAssertTrue(next.isHittable)
 
         next.tap()
@@ -116,7 +125,7 @@ final class ShoutScreenTests: XCTestCase {
         let (editing, shout) = shoutWithDone(.optionsApp(reset: true), message: "Wait")
         // Upright the whole time: a full controls round trip later it is still up.
         shout.showControls()
-        shout.text.tap()
+        shout.tapSign()
         XCTAssertTrue(shout.waitForControls(visible: false))
         XCTAssertTrue(shout.text.exists)
 

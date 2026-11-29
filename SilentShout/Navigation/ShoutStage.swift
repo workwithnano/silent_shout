@@ -80,18 +80,28 @@ enum StageAnimation: Equatable, Sendable {
     case move
     /// Reduce Motion: a short cross-fade between the card and the sign, no movement.
     case fade
+    /// Options to Editing and back: the paper moves between its row and the card.
+    case handoff
 
     var animation: Animation {
         switch self {
         case .move: .spring(duration: 0.5, bounce: 0)
         case .fade: .easeInOut(duration: 0.25)
+        case .handoff: .spring(duration: 0.55, bounce: 0)
         }
+    }
+
+    /// The hand-off swaps the row's photograph and the card only when the paper is exactly at
+    /// rest, so it waits for the spring to be removed; the stage's own moves only need to be
+    /// logically complete (nothing is swapped at their ends, and double-back continues sooner).
+    var completionCriteria: AnimationCompletionCriteria {
+        self == .handoff ? .removed : .logicallyComplete
     }
 }
 
 struct SwiftUIStageAnimator: StageAnimating {
     func animate(_ kind: StageAnimation, _ changes: () -> Void, completion: @escaping @MainActor () -> Void) {
-        withAnimation(kind.animation, completionCriteria: .logicallyComplete, changes) {
+        withAnimation(kind.animation, completionCriteria: kind.completionCriteria, changes) {
             completion()
         }
     }

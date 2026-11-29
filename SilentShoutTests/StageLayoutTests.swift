@@ -166,6 +166,71 @@ struct StageLayoutTests {
         #expect(layout.controlBand(.landscapeLeft).width == 0)
     }
 
+    // MARK: The hand-off from Options
+
+    /// The paper in the Background row, from `OptionsLayout` with the same phone's safe area.
+    private func rowFrame(_ phone: Phone, page: Int) -> CGRect {
+        let safe = CGSize(width: phone.screen.width, height: phone.screen.height - phone.safeArea.top - phone.safeArea.bottom)
+        return OptionsLayout(size: safe).paperFrame(page: page).offsetBy(dx: 0, dy: phone.safeArea.top)
+    }
+
+    /// The card runs from the row's paper to the Editing card on one straight line.
+    @Test(arguments: phones)
+    func handoffRunsFromTheRowToTheCard(phone: Phone) {
+        let layout = layout(phone)
+        for page in 0...BackgroundRow.photoPage {
+            let row = rowFrame(phone, page: page)
+            #expect(rectsEqual(layout.handoffCardFrame(0, from: row), row))
+            #expect(rectsEqual(layout.handoffCardFrame(1, from: row), layout.cardFrame))
+            let middle = layout.handoffCardFrame(0.5, from: row)
+            #expect(abs(middle.midX - (row.midX + layout.cardFrame.midX) / 2) < 1e-9)
+            #expect(abs(middle.width - (row.width + layout.cardFrame.width) / 2) < 1e-9)
+        }
+    }
+
+    /// At the card's own frame the hand-off draws exactly the Editing card (no jump when the
+    /// hand-off ends), and on the way the sign's picture fills the moving frame without
+    /// showing more than the canvas.
+    @Test(arguments: phones)
+    func handoffPaperMatchesTheCard(phone: Phone) {
+        let layout = layout(phone)
+        #expect(layout.paper(progress: 0, rotationDegrees: 0, card: layout.cardFrame) == layout.paper(progress: 0, rotationDegrees: 0))
+        #expect(layout.paper(progress: 0.4, rotationDegrees: 90, card: layout.cardFrame) == layout.paper(progress: 0.4, rotationDegrees: 90))
+        let row = rowFrame(phone, page: 2)
+        for step in 0...10 {
+            let frame = layout.handoffCardFrame(CGFloat(step) / 10, from: row)
+            let paper = layout.paper(progress: 0, rotationDegrees: 0, card: frame)
+            #expect(abs(paper.window.width * paper.scale - frame.width) < 1e-6)
+            #expect(abs(paper.window.height * paper.scale - frame.height) < 1e-6)
+            #expect(paper.window.width <= layout.cardWindow.width + 1e-6)
+            #expect(paper.window.height <= layout.cardWindow.height + 1e-6)
+            #expect(abs(paper.center.x - frame.midX) < 1e-9 && abs(paper.center.y - frame.midY) < 1e-9)
+        }
+    }
+
+    /// The row's picture and the card's picture: never both fully shown, never both gone, and
+    /// at each end exactly one of them.
+    @Test func handoffBlendNeverSwapsOrEmpties() {
+        #expect(StageLayout.handoffCardOpacity(0) == 0)
+        #expect(StageLayout.handoffStackOpacity(0) == 1)
+        #expect(StageLayout.handoffCardOpacity(1) == 1)
+        #expect(StageLayout.handoffStackOpacity(1) == 0)
+        var previousCard: CGFloat = 0
+        var previousStack: CGFloat = 1
+        for step in 1..<100 {
+            let h = CGFloat(step) / 100
+            let card = StageLayout.handoffCardOpacity(h)
+            let stack = StageLayout.handoffStackOpacity(h)
+            #expect(!(card >= 1 && stack >= 1), "both fully shown at \(h)")
+            // The card is opaque, so what covers the paper's place is the card plus what of the
+            // stack shows through around it: never less than the more opaque of the two.
+            #expect(max(card, stack) >= 0.5, "the paper fades out at \(h)")
+            #expect(card >= previousCard && stack <= previousStack, "monotonic")
+            previousCard = card
+            previousStack = stack
+        }
+    }
+
     private func rectsEqual(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX - b.minX) < 1e-9 && abs(a.minY - b.minY) < 1e-9 && abs(a.width - b.width) < 1e-9 && abs(a.height - b.height) < 1e-9
     }

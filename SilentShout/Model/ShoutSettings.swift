@@ -51,18 +51,22 @@ final class ShoutSettings {
         didSet { defaults.set(usesPhoto, forKey: Key.photoBackground) }
     }
 
-    /// The stored photo once loaded (at launch when it is the background, or when chosen).
-    /// Kept after switching back to a texture, for "Use Last Photo".
+    /// The stored photo, loaded at launch whenever the file exists (the Background row's photo
+    /// page shows it as a print even while a paper is the background), and when chosen. Kept
+    /// after switching back to a paper; gone after `removePhoto`.
     private(set) var photo: ShoutBackground? {
         didSet { if photo != oldValue { photoThumbnail = Self.thumbnail(of: photo) } }
     }
 
-    /// A small copy of `photo` for the carousel's camera entry.
+    /// A smaller copy of `photo` for the print on the Background row's photo page: its short
+    /// side is at most `thumbnailShortSide` pixels, enough for the print at 3x on any phone.
     private(set) var photoThumbnail: UIImage?
+
+    static let thumbnailShortSide: CGFloat = 900
 
     private static func thumbnail(of photo: ShoutBackground?) -> UIImage? {
         guard let image = photo?.image, image.size.width > 0, image.size.height > 0 else { return nil }
-        let factor = 300 / min(image.size.width, image.size.height)
+        let factor = thumbnailShortSide / min(image.size.width, image.size.height)
         guard factor < 1 else { return image }
         return image.preparingThumbnail(of: CGSize(width: image.size.width * factor, height: image.size.height * factor)) ?? image
     }
@@ -73,14 +77,13 @@ final class ShoutSettings {
         return .texture(texture)
     }
 
-    /// The photo when it is the background, else nil (the preview then uses the texture's
-    /// own preview art).
+    /// The photo when it is the background, else nil.
     var activePhoto: UIImage? {
         usesPhoto ? photo?.image : nil
     }
 
-    /// Whether "Use Last Photo" has something to use.
-    var hasStoredPhoto: Bool { photo != nil || photoStore.hasPhoto }
+    /// Whether a photo is stored (the photo page shows it, and offers Remove Photo).
+    var hasStoredPhoto: Bool { photo != nil }
 
     /// Stores `image` (already prepared by `PhotoProcessing`) and makes it the background.
     func usePhoto(_ image: UIImage) throws {
@@ -88,12 +91,13 @@ final class ShoutSettings {
         usesPhoto = true
     }
 
-    /// Makes the stored photo the background again. False (nothing changes) if there is none.
+    /// Makes the stored photo the background again (the row came to rest on the photo page).
+    /// False (nothing changes) if there is none.
     @discardableResult
     func useLastPhoto() -> Bool {
         if photo == nil { photo = photoStore.load() }
         guard photo != nil else { return false }
-        usesPhoto = true
+        if !usesPhoto { usesPhoto = true }
         return true
     }
 
@@ -101,6 +105,13 @@ final class ShoutSettings {
     /// stays stored.
     func useTexture(_ texture: ShoutTexture) {
         if self.texture != texture { self.texture = texture }
+        if usesPhoto { usesPhoto = false }
+    }
+
+    /// Deletes the stored photo; the paper in `texture` is the background again.
+    func removePhoto() {
+        photoStore.remove()
+        photo = nil
         if usesPhoto { usesPhoto = false }
     }
 
@@ -125,10 +136,10 @@ final class ShoutSettings {
         texture = .clamped(defaults.integer(forKey: Key.texture))
         sizing = .clamped(defaults.integer(forKey: Key.lettering))
         let wantsPhoto = defaults.bool(forKey: Key.photoBackground)
-        let stored = wantsPhoto ? photoStore.load() : nil
+        let stored = photoStore.hasPhoto ? photoStore.load() : nil
         photo = stored
         photoThumbnail = Self.thumbnail(of: stored)
-        usesPhoto = stored != nil
+        usesPhoto = wantsPhoto && stored != nil
         if wantsPhoto, stored == nil {
             // The file is gone (or unreadable): back to the texture, and remember that.
             defaults.set(false, forKey: Key.photoBackground)

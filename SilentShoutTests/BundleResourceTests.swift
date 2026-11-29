@@ -40,16 +40,14 @@ struct BundleResourceTests {
 
     static var allImageNames: [String] {
         ShoutTexture.allCases.flatMap { [$0.shoutImageName, $0.previewImageName, $0.carouselImageName] }
-            + [ShoutTexture.cameraCarouselImageName]
             + ShoutFont.allCases.map(\.carouselImageName)
-            + ShoutSizing.allCases.flatMap(\.frameImageNames)
             + ChromeImage.allCases.map(\.rawValue)
     }
 
     @Test func everyImageLoadsFromTheAssetCatalog() {
         let missing = Self.allImageNames.filter { UIImage(named: $0) == nil }
         #expect(missing.isEmpty, "missing images: \(missing)")
-        #expect(Self.allImageNames.count == 9 + 1 + 3 + 80 + ChromeImage.allCases.count)
+        #expect(Self.allImageNames.count == 9 + 3 + ChromeImage.allCases.count)
     }
 
     /// Art keeps its original point size (1x pixels), so layouts can use SPEC.md's numbers.

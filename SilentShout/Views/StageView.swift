@@ -20,6 +20,12 @@ enum EditingAccessibilityID {
 /// `AppNavigation.stage` says which (`ShoutStage`); `StageLayout` turns that into geometry;
 /// `StagePaper` draws the paper wherever the spring has got to.
 ///
+/// The stage is always on the root, above Options, and takes part only while
+/// `AppNavigation.screen` is Editing (otherwise it draws nothing and is hidden from touches and
+/// VoiceOver). Going to Editing, `StagePaper` lifts the paper from the Background row
+/// (`AppNavigation.rowPaper`) into the card while the text bar and keyboard arrive; going back,
+/// the card lands in its row.
+///
 /// The field's text lives in `draft` and is written to `ShoutSettings.text` on every change of
 /// state (PLAN ruling 9): back to Options, the shout starting (Done or turning), and the app
 /// leaving the foreground. It is reloaded from the settings when the shout leaves.
@@ -28,11 +34,11 @@ struct StageView: View {
     @Environment(AppNavigation.self) private var navigation
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var draft = ""
-    /// Set when the text bar's back button is tapped, so the keyboard goes down with the pop.
-    @State private var isLeavingToOptions = false
+    /// Set by the way back to Options, just before the hand-off: the bar fades at once, on its
+    /// own short curve (see `backToOptions`).
+    @State private var isBarDismissed = false
     @State private var imageCache = ShoutImageCache()
 
     // Geometry, measured in the window's coordinates.
@@ -62,13 +68,14 @@ struct StageView: View {
 
     private var stage: ShoutStage { navigation.stage }
 
-    /// Reduce Motion, or the UI tests' stand-in for it.
-    private var reducesMotion: Bool {
-        #if DEBUG
-        if UITestHooks.reducesMotion { return true }
-        #endif
-        return reduceMotion
-    }
+    /// Reduce Motion, or the UI tests' stand-in for it (set on the root).
+    private var reducesMotion: Bool { navigation.reducesMotion }
+
+    /// The stage is in front: Editing, the hand-off to it, or the shout.
+    private var isActive: Bool { navigation.screen == .editing }
+
+    /// Something of the stage shows: in front, or the card on its way back to its row.
+    private var isPaperShown: Bool { isActive || navigation.isHandoffMoving || stage.isShouting }
 
     private var scene: ShoutScene {
         ShoutScene(text: draft, font: settings.font, sizing: settings.sizing, background: settings.background)
@@ -100,6 +107,22 @@ struct StageView: View {
         let layout = layout
         let scene = scene
         ZStack {
+            // The table under Editing takes drags, for the back swipe from the leading edge (as a
+            // navigation stack's was). Only while Editing is settled: never under the sign.
+            if navigation.isSettledInEditingScreen, stage.isSettledInEditing {
+                fullScreen {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                                .onEnded { value in
+                                    navigation.dragEnded(start: value.startLocation, translation: value.translation)
+                                }
+                        )
+                        .accessibilityHidden(true)
+                }
+            }
+
             // Measures the container safe area, ignoring the keyboard. (A geometry reader: a
             // geometry change modifier after `ignoresSafeArea` reports the unexpanded frame.)
             GeometryReader { proxy in
@@ -111,7 +134,12 @@ struct StageView: View {
             .ignoresSafeArea(.keyboard)
             .accessibilityHidden(true)
 
-            textBarLayer
+            // Out of the tree once Options has settled (the field resigns and nothing of
+            // Editing is left for VoiceOver or UI automation to find); back with the hand-off.
+            if !navigation.isSettledInOptions {
+                textBarLayer
+                    .transition(.identity)
+            }
 
             // Measures the whole screen.
             GeometryReader { proxy in
@@ -121,6 +149,9 @@ struct StageView: View {
             .accessibilityHidden(true)
 
             fullScreen { editingPreviewElement(layout: layout) }
+            // Always in the tree, so the hand-off animates from where the paper is; on Options
+            // it is simply not shown (and never fades: it appears and goes in the same frame as
+            // the row's photograph goes and comes back).
             fullScreen { paper(layout: layout, scene: scene) }
 
             if stage.isShouting {
@@ -132,18 +163,10 @@ struct StageView: View {
                         .transition(.opacity.animation(.easeOut(duration: 0.12)))
                 }
             }
-
-            #if DEBUG
-            if UITestHooks.showsShoutState {
-                ShoutStateProbe(orientation: navigation.deviceOrientation, stage: stage,
-                                geometry: "screen \(screenFrame) safe \(safeFrame) bar \(barFrame) card \(layout.cardFrame)")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
-            #endif
         }
-        .background { MainBackground() }
         .tint(.white)
-        .toolbar(.hidden, for: .navigationBar)
+        .allowsHitTesting(isActive)
+        .accessibilityHidden(!isActive)
         // Hidden once the sign is up and still: hiding them relays out the whole window, which
         // at the start of the move would stall its first frames. They come back as it leaves.
         .statusBarHidden(stage.isSignShown)
@@ -166,19 +189,22 @@ struct StageView: View {
                 Text("The shout could not be saved to your photo library.")
             }
         }
-        .onAppear {
-            isLeavingToOptions = false
-            stage.reducesMotion = reducesMotion
-            loadSavedText()
+        .onAppear { loadSavedText() }
+        .onChange(of: navigation.screen) { _, screen in
+            // Arriving from Options: the original's Editing loaded the saved text on appearing.
+            if screen == .editing {
+                isBarDismissed = false
+                loadSavedText()
+            }
         }
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            predictKeyboardBarTop(note)
+        }
+        .onChange(of: navigation.edgeSwipeCount) { _, _ in
+            if navigation.isSettledInEditingScreen, stage.isSettledInEditing { backToOptions() }
         }
         .onChange(of: stage.side) { _, side in
             if let side { lastSide = side }
-        }
-        .onChange(of: reduceMotion) { _, _ in
-            stage.reducesMotion = reducesMotion
         }
         .onChange(of: navigation.deviceOrientation) { _, orientation in
             if ShoutOrientationRule.startsShout(orientation) { startShout(.turn) }
@@ -227,9 +253,21 @@ struct StageView: View {
                 rememberKeyboardBarTop()
             }
         }
-        .opacity(stage.isShouting ? 0 : 1)
-        .allowsHitTesting(!stage.isShouting)
-        .accessibilityHidden(stage.isShouting)
+        // Arriving it fades in as the keyboard brings it up; leaving for Options it goes
+        // quickly (`isBarDismissed`); starting a shout, the sign covers it.
+        .opacity(stage.isShouting || !isActive || isBarDismissed ? 0 : 1)
+        .allowsHitTesting(!stage.isShouting && isActive)
+        .accessibilityHidden(stage.isShouting || !isActive)
+    }
+
+    /// The first time the keyboard comes up (arriving from Options), its final frame is known
+    /// as it starts to rise: the card's place above the text bar is set from it at once, so the
+    /// hand-off flies to where the card will rest rather than settling later.
+    private func predictKeyboardBarTop(_ note: Notification) {
+        guard keyboardBarTop == nil, barFrame.height > 0, screenFrame.height > 0,
+              let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+              end.height > 0, end.minY < screenFrame.maxY else { return }
+        keyboardBarTop = end.minY - Self.barBottomGap - barFrame.height - screenFrame.minY
     }
 
     /// The keyboard is up when the bar sits higher than it does on the home indicator.
@@ -238,16 +276,17 @@ struct StageView: View {
         let restingBottom = safeFrame.maxY - Self.barBottomGap
         guard barFrame.maxY < restingBottom - 1 else { return }
         let top = barFrame.minY - screenFrame.minY
-        guard top != keyboardBarTop else { return }
-        // The first time the keyboard comes up (arriving from Options), or when it changes
-        // height (another keyboard), the card settles into the space above it.
+        // Within a point of the predicted place (`predictKeyboardBarTop`): leave it.
+        if let keyboardBarTop, abs(top - keyboardBarTop) < 1 { return }
+        // When the keyboard changes height (another keyboard), the card settles into the space
+        // above it.
         withAnimation(.smooth(duration: 0.3)) { keyboardBarTop = top }
     }
 
     /// The card's VoiceOver element in Editing ("Preview", the message as its value).
     @ViewBuilder
     private func editingPreviewElement(layout: StageLayout) -> some View {
-        if !stage.isShouting {
+        if !stage.isShouting, isActive {
             let card = layout.cardFrame
             Color.clear
                 .frame(width: card.width, height: card.height)
@@ -266,8 +305,9 @@ struct StageView: View {
         let live = !stage.isSettledInEditing
         if stage.reducesMotion {
             StagePaper(progress: 0, rotationDegrees: 0, layout: layout, scene: scene,
-                       showsMarquee: false, displayScale: displayScale, cache: imageCache)
-                .opacity(stage.isShouting ? 0 : 1)
+                       showsMarquee: false, displayScale: displayScale, cache: imageCache,
+                       isHidden: !isPaperShown)
+                .opacity(stage.isShouting || !isActive ? 0 : 1)
             if live {
                 StagePaper(progress: 1, rotationDegrees: (stage.side ?? lastSide).rotationDegrees, layout: layout, scene: scene,
                            showsMarquee: true, displayScale: displayScale, cache: imageCache)
@@ -278,13 +318,27 @@ struct StageView: View {
             StagePaper(
                 progress: stage.isShouting ? 1 : 0,
                 rotationDegrees: stage.side?.rotationDegrees ?? 0,
+                handoff: isActive ? 1 : 0,
                 layout: layout,
                 scene: scene,
                 showsMarquee: live,
                 displayScale: displayScale,
-                cache: imageCache
+                cache: imageCache,
+                row: navigation.rowPaper,
+                rowPicture: rowPicture,
+                isHidden: !isPaperShown
             )
         }
+    }
+
+    /// The Background row's picture of the paper the hand-off lifts.
+    private var rowPicture: RowPicture? {
+        guard let row = navigation.rowPaper else { return nil }
+        if row.page >= BackgroundRow.photoPage {
+            return .print(settings.photoThumbnail)
+        }
+        let texture = ShoutTexture.clamped(row.page)
+        return .photograph(name: texture.carouselImageName, paperUnits: texture.carouselPaperRect)
     }
 
     /// The side the sign last faced, for the Reduce Motion cross-fade out of the shout.
@@ -346,7 +400,7 @@ struct StageView: View {
     /// back once the card has settled (the move's completion), so it does not rise over the
     /// still-large sign; starting, it goes down at once, with the move.
     private var wantsFocus: Bool {
-        stage.isSettledInEditing && !navigation.isReturningToOptions && !isLeavingToOptions && !navigation.isComposing
+        stage.isSettledInEditing && isActive && !navigation.isReturningToOptions && !navigation.isComposing
     }
 
     private func loadSavedText() {
@@ -359,17 +413,21 @@ struct StageView: View {
 
     /// Done key or turning the phone: save, then start the shout (guarded against a second start).
     private func startShout(_ reason: ShoutStartReason) {
-        guard !stage.isShouting, navigation.isShowingEditing, !isLeavingToOptions else { return }
+        guard !stage.isShouting, navigation.isShowingEditing else { return }
         saveText()
         navigation.startShout(reason)
     }
 
-    /// The text bar's back button: save and go back to Options without shouting.
+    /// The text bar's back button (and the edge swipe): save and go back to Options
+    /// without shouting.
     private func backToOptions() {
-        guard !stage.isShouting, !isLeavingToOptions else { return }
+        guard !stage.isShouting, navigation.isShowingEditing else { return }
         saveText()
-        isLeavingToOptions = true
-        navigation.pop()
+        // The keyboard is about to drop the bar to the bottom of the screen, under itself; the
+        // bar must be gone before the keyboard has uncovered it there, so it fades quickly
+        // rather than with the hand-off's spring.
+        withAnimation(.easeOut(duration: 0.1)) { isBarDismissed = true }
+        navigation.showOptions()
     }
 
     // MARK: The shout's controls

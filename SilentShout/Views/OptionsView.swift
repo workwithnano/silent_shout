@@ -1,161 +1,307 @@
-import PhotosUI
 import SwiftUI
 import UIKit
 
-/// The Options (main) screen, SPEC.md section 2.1: the three option carousels on the tiled
-/// main background, the help button and overlay, and the Next button that opens Editing.
+/// The Options screen (DESIGN.md, "Options screen"; SPEC.md section 2.1): the three option rows
+/// (writing tool, background, presentation) sharing the height above two glass buttons, Help at
+/// the bottom leading corner and Next at the bottom trailing corner. The art scales with the
+/// screen width (`OptionsLayout`). The Background row's fourth page is the photo print.
+///
+/// Options sits on the root under the stage. Going to Editing it fades back while the chosen
+/// paper lifts out of the Background row and becomes the card (`StagePaper` draws the paper
+/// meanwhile, from `AppNavigation.rowPaper`, which this view keeps current).
 struct OptionsView: View {
     @Environment(ShoutSettings.self) private var settings
     @Environment(AppNavigation.self) private var navigation
     @Environment(\.displayScale) private var displayScale
-    @State private var showsHelp = false
     /// The longest screen edge in points, for the photo's size limit.
     @State private var screenLength: CGFloat = 0
+    /// Where the Background row rests once the user has moved it (nil: where the settings put it).
+    private var texturePage: Int? {
+        get { navigation.optionsTexturePage }
+        nonmutating set { navigation.optionsTexturePage = newValue }
+    }
+
+    private var showsHelp: Bool {
+        get { navigation.showsHelp }
+        nonmutating set { navigation.showsHelp = newValue }
+    }
+
+    private var reducesMotion: Bool { navigation.reducesMotion }
+
+    /// The safe-area size Options was last laid out in while it was settled in front. Editing's
+    /// keyboard rises while Options is still fading back (and is still up as Options comes
+    /// back), so while Options is not settled in front its layout keeps this size whatever the
+    /// keyboard does to the space offered: the rows never move, and the paper the hand-off
+    /// lifts stays where the row drew it.
+    @State private var settledSize: CGSize?
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = OptionsLayout(size: proxy.size)
+            let size = navigation.isSettledInOptions || settledSize == nil ? proxy.size : settledSize ?? proxy.size
+            let layout = OptionsLayout(size: size)
+            let origin = proxy.frame(in: .global).origin
             ZStack(alignment: .topLeading) {
-                block(.font, layout: layout)
-                block(.texture, layout: layout)
-                block(.sizing, layout: layout)
+                row(.font, layout: layout)
+                row(.texture, layout: layout)
+                row(.sizing, layout: layout)
+                if showsHelp {
+                    ForEach(OptionBlock.allCases, id: \.self) { block in
+                        callout(block, layout: layout)
+                    }
+                }
                 helpButton.offset(origin: layout.helpButtonFrame.origin)
                 nextButton.offset(origin: layout.nextButtonFrame.origin)
             }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .onChange(of: rowPaper(layout: layout, origin: origin), initial: true) { _, paper in
+                navigation.rowPaper = paper
+            }
+            .onChange(of: proxy.size, initial: true) { _, newSize in
+                if navigation.isSettledInOptions { settledSize = newSize }
+            }
         }
-        .background { MainBackground() }
+        .ignoresSafeArea(.keyboard)
         .background {
             GeometryReader { full in
                 Color.clear.onAppear { screenLength = max(full.size.width, full.size.height) }
             }
             .ignoresSafeArea()
         }
-        .toolbar(.hidden, for: .navigationBar)
-    }
-
-    // MARK: Blocks
-
-    private func block(_ block: OptionBlock, layout: OptionsLayout) -> some View {
-        let frame = layout.blockFrame(block)
-        return ZStack(alignment: .topLeading) {
-            carousel(block, layout: layout)
-                .offset(origin: layout.carouselFrameInBlock.origin)
-            PageDots(count: optionCount(block), current: dotIndex(block))
-                .frame(width: frame.width)
-                .offset(y: OptionsLayout.pageDotsCenterY - 6.5 / 2)
-            if showsHelp {
-                HelpBubble(block: block)
-                    .offset(origin: layout.bubbleFrameInBlock(block).origin)
-                    .transition(.opacity)
-            }
+        // Going to Editing, Options fades back behind the lifted paper.
+        .opacity(navigation.screen == .options ? 1 : 0)
+        .scaleEffect(navigation.screen == .options || reducesMotion ? 1 : 0.97)
+        .allowsHitTesting(navigation.screen == .options)
+        .accessibilityHidden(isBehindStage)
+        .onChange(of: settings.usesPhoto) { _, uses in
+            // The photo came into use elsewhere (never today) or went: keep the row honest.
+            if uses { texturePage = BackgroundRow.photoPage }
         }
-        .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-        .offset(origin: frame.origin)
     }
+
+    // MARK: Rows
+
+    private func row(_ block: OptionBlock, layout: OptionsLayout) -> some View {
+        carousel(block, layout: layout)
+            .offset(origin: layout.carouselFrame(block).origin)
+    }
+
+    /// Editing is in front (or on its way): Options is hidden from VoiceOver.
+    private var isBehindStage: Bool { navigation.screen != .options }
 
     @ViewBuilder
     private func carousel(_ block: OptionBlock, layout: OptionsLayout) -> some View {
-        @Bindable var settings = settings
         let width = layout.size.width
+        let art = layout.artSize
         switch block {
         case .font:
             OptionCarousel(
                 title: "Writing tool",
                 identifier: OptionsAccessibilityID.carousel(block),
                 pageWidth: width,
-                selection: $settings.font,
-                accessibilityName: \.accessibilityName
-            ) { font in
-                Image(font.carouselImageName)
+                pageHeight: art.height,
+                count: ShoutFont.allCases.count,
+                page: settings.font.rawValue,
+                value: settings.font.accessibilityName,
+                reducesMotion: reducesMotion,
+                dotsIdentifier: OptionsAccessibilityID.dots(block),
+                dotsOffset: OptionsLayout.dotsOffset,
+                isHidden: isBehindStage,
+                onChange: { page in
+                    let font = ShoutFont.clamped(page)
+                    if settings.font != font { settings.font = font }
+                }
+            ) { page in
+                artImage(ShoutFont.clamped(page).carouselImageName, size: art)
             }
         case .texture:
+            let row = backgroundRow
             OptionCarousel(
                 title: "Background",
                 identifier: OptionsAccessibilityID.carousel(block),
                 pageWidth: width,
-                selection: $settings.texture,
-                restingPage: settings.usesPhoto ? ShoutTexture.allCases.count - 1 : nil,
-                valueOverride: settings.usesPhoto ? CameraEntry.photoValue : nil,
-                onUserChoice: { settings.useTexture($0) },
-                accessibilityName: \.accessibilityName
-            ) { texture in
-                Image(texture.carouselImageName)
-                    .opacity(settings.usesPhoto ? 0.4 : 1)
-            } trailing: {
-                // 1.0.1's camera entry: after the last texture and not a page. In 1.0.1 it sat
-                // a whole art margin beyond the scrollable width, out of reach; here it sits in
-                // the last page's trailing margin, beside the cardboard (QUESTIONS.md).
-                let side = CameraEntry.side(pageWidth: width)
-                Color.clear
-                    .frame(width: 0, height: OptionsLayout.carouselHeight)
-                    .overlay(alignment: .trailing) {
-                        CameraEntry(maxPixelLength: PhotoProcessing.maxPixelLength(
-                            screenSize: CGSize(width: screenLength, height: screenLength),
-                            scale: displayScale
-                        ))
-                        .frame(width: side, height: side)
-                        .padding(.trailing, CameraEntry.trailingInset(pageWidth: width, side: side))
-                        .fixedSize()
-                    }
+                pageHeight: art.height,
+                count: BackgroundRow.pageCount,
+                page: row.page,
+                value: backgroundValue(row),
+                reducesMotion: reducesMotion,
+                dotsIdentifier: OptionsAccessibilityID.dots(block),
+                dotsOffset: OptionsLayout.dotsOffset,
+                isHidden: isBehindStage,
+                onChange: { page in
+                    var next = backgroundRow
+                    next.show(page: page)
+                    apply(next)
+                }
+            ) { page in
+                texturePageView(page, row: row, layout: layout)
+                    // The paper on the page the row rests on is the stage's to draw while it is
+                    // lifted; it comes back the instant the hand-off has landed (no fade).
+                    .opacity(navigation.isPaperLifted && page == row.page ? 0 : 1)
+                    .animation(nil, value: navigation.isPaperLifted)
             }
         case .sizing:
             OptionCarousel(
                 title: "Presentation",
                 identifier: OptionsAccessibilityID.carousel(block),
                 pageWidth: width,
-                selection: $settings.sizing,
-                accessibilityName: \.accessibilityName
-            ) { sizing in
-                SizingAnimationView(sizing: sizing)
+                pageHeight: art.height,
+                count: ShoutSizing.allCases.count,
+                page: settings.sizing.rawValue,
+                value: settings.sizing.accessibilityName,
+                reducesMotion: reducesMotion,
+                dotsIdentifier: OptionsAccessibilityID.dots(block),
+                dotsOffset: OptionsLayout.dotsOffset,
+                isHidden: isBehindStage,
+                onChange: { page in
+                    let sizing = ShoutSizing.clamped(page)
+                    if settings.sizing != sizing { settings.sizing = sizing }
+                }
+            ) { page in
+                SizingDemoView(
+                    sizing: ShoutSizing.clamped(page),
+                    artScale: layout.artScale,
+                    isAnimating: page == settings.sizing.rawValue && navigation.screen == .options,
+                    reducesMotion: reducesMotion
+                )
+                .frame(width: art.width, height: art.height)
             }
         }
     }
 
-    private func optionCount(_ block: OptionBlock) -> Int {
-        switch block {
-        case .font: ShoutFont.allCases.count
-        case .texture: ShoutTexture.allCases.count
-        case .sizing: ShoutSizing.allCases.count
+    /// An original photograph scaled to the row's art size.
+    private func artImage(_ name: String, size: CGSize) -> some View {
+        Image(name)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size.width, height: size.height)
+    }
+
+    @ViewBuilder
+    private func texturePageView(_ page: Int, row: BackgroundRow, layout: OptionsLayout) -> some View {
+        if page < BackgroundRow.photoPage {
+            artImage(ShoutTexture.clamped(page).carouselImageName, size: layout.artSize)
+        } else {
+            PhotoPage(
+                image: settings.photoThumbnail,
+                hasPhoto: settings.hasStoredPhoto,
+                printSize: layout.printFrame.size,
+                artScale: layout.artScale,
+                maxPixelLength: PhotoProcessing.maxPixelLength(
+                    screenSize: CGSize(width: screenLength, height: screenLength),
+                    scale: displayScale
+                ),
+                onPhoto: choosePhoto,
+                onRemove: removePhoto
+            )
+            .frame(width: layout.artSize.width, height: layout.artSize.height)
         }
     }
 
-    /// The lit page dot; none for the texture carousel while the photo is the background,
-    /// since the camera entry has no dot.
-    private func dotIndex(_ block: OptionBlock) -> Int {
-        switch block {
-        case .font: settings.font.rawValue
-        case .texture: settings.usesPhoto ? -1 : settings.texture.rawValue
-        case .sizing: settings.sizing.rawValue
+    // MARK: The Background row
+
+    private var backgroundRow: BackgroundRow {
+        BackgroundRow(
+            page: texturePage ?? (settings.usesPhoto ? BackgroundRow.photoPage : settings.texture.rawValue),
+            texture: settings.texture,
+            usesPhoto: settings.usesPhoto,
+            hasPhoto: settings.hasStoredPhoto
+        )
+    }
+
+    private func backgroundValue(_ row: BackgroundRow) -> String {
+        guard row.isOnPhotoPage else { return row.texture.accessibilityName }
+        return row.usesPhoto ? PhotoPageValue.photo : PhotoPageValue.none
+    }
+
+    /// Writes the row's result to the settings.
+    private func apply(_ row: BackgroundRow) {
+        texturePage = row.page
+        if row.usesPhoto {
+            settings.useLastPhoto()
+        } else {
+            settings.useTexture(row.texture)
         }
+    }
+
+    private func choosePhoto(_ image: UIImage) {
+        do {
+            try settings.usePhoto(image)
+        } catch {
+            return
+        }
+        var next = backgroundRow
+        next.photoChosen()
+        apply(next)
+    }
+
+    private func removePhoto() {
+        var next = backgroundRow
+        next.photoRemoved()
+        settings.removePhoto()
+        withAnimation(.smooth(duration: 0.35)) { apply(next) }
+    }
+
+    /// The paper the hand-off lifts, in screen points.
+    private func rowPaper(layout: OptionsLayout, origin: CGPoint) -> RowPaper {
+        let page = backgroundRow.page
+        return RowPaper(
+            page: page,
+            frame: layout.paperFrame(page: page).offsetBy(dx: origin.x, dy: origin.y),
+            artScale: layout.artScale,
+            artFrame: layout.artFrame(.texture).offsetBy(dx: origin.x, dy: origin.y)
+        )
+    }
+
+    // MARK: Help
+
+    private func callout(_ block: OptionBlock, layout: OptionsLayout) -> some View {
+        let index = Double(block.rawValue)
+        let insertion: AnyTransition = reducesMotion
+            ? .opacity.animation(.easeInOut(duration: 0.2))
+            : .scale(scale: 0.6, anchor: .bottomTrailing).combined(with: .opacity)
+                .animation(.spring(duration: 0.35, bounce: 0.12).delay(index * 0.06))
+        return HelpCalloutPlaced(block: block, layout: layout)
+            .transition(.asymmetric(insertion: insertion, removal: .opacity.animation(.easeOut(duration: 0.18))))
     }
 
     // MARK: Buttons
 
     private var helpButton: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.5)) { showsHelp.toggle() }
-        } label: {
-            Text("Help")
+        GlassSymbolButton(symbol: "questionmark", isProminent: showsHelp) {
+            withAnimation(.spring(duration: 0.35, bounce: 0.12)) { showsHelp.toggle() }
         }
-        .buttonStyle(ImageButtonStyle(up: .helpUp, down: .helpDown, selected: .helpActive, isSelected: showsHelp))
-        .frame(width: OptionsLayout.buttonSize, height: OptionsLayout.buttonSize)
         .accessibilityLabel("Help")
         .accessibilityAddTraits(showsHelp ? .isSelected : [])
         .accessibilityIdentifier(OptionsAccessibilityID.help)
     }
 
     private var nextButton: some View {
-        Button {
+        GlassSymbolButton(symbol: "arrow.right", isProminent: true) {
             navigation.showEditing()
-        } label: {
-            Text("Shout")
         }
-        .buttonStyle(ImageButtonStyle(up: .nextUp, down: .nextDown))
-        .frame(width: OptionsLayout.buttonSize, height: OptionsLayout.buttonSize)
         .accessibilityLabel("Shout")
         .accessibilityIdentifier(OptionsAccessibilityID.next)
     }
+}
+
+/// A help callout placed against its row: its body's frame comes from `OptionsLayout` once its
+/// own size is known (Dynamic Type sets it), through alignment guides, so it is in place on its
+/// first frame.
+private struct HelpCalloutPlaced: View {
+    let block: OptionBlock
+    let layout: OptionsLayout
+
+    var body: some View {
+        HelpCallout(block: block, layout: layout)
+            .alignmentGuide(.leading) { d in -layout.calloutBodyFrame(block, bodySize: CGSize(width: d.width, height: d.height)).minX }
+            .alignmentGuide(.top) { d in -layout.calloutBodyFrame(block, bodySize: CGSize(width: d.width, height: d.height)).minY }
+    }
+}
+
+/// The Background carousel's spoken value on the photo page.
+enum PhotoPageValue {
+    static let photo = "Photo"
+    static let none = "No photo"
 }
 
 /// Accessibility identifiers the UI tests use (they repeat these strings, since a UI test
@@ -163,13 +309,17 @@ struct OptionsView: View {
 enum OptionsAccessibilityID {
     static let help = "options.help"
     static let next = "options.next"
-    static let camera = "options.camera"
+    static let photo = "options.photo"
 
     static func carousel(_ block: OptionBlock) -> String {
         "options.carousel.\(block.key)"
     }
 
-    static func bubble(_ block: OptionBlock) -> String {
+    static func dots(_ block: OptionBlock) -> String {
+        "options.dots.\(block.key)"
+    }
+
+    static func callout(_ block: OptionBlock) -> String {
         "options.help.bubble.\(block.key)"
     }
 }
@@ -181,34 +331,6 @@ extension OptionBlock {
         case .font: ShoutSettings.Key.font
         case .texture: ShoutSettings.Key.texture
         case .sizing: ShoutSettings.Key.lettering
-        }
-    }
-}
-
-/// A help bubble (SPEC.md section 8), with the words printed on its art as its label.
-struct HelpBubble: View {
-    let block: OptionBlock
-
-    var body: some View {
-        Image(image.rawValue)
-            .accessibilityLabel(label)
-            .accessibilityIdentifier(OptionsAccessibilityID.bubble(block))
-            .allowsHitTesting(false)
-    }
-
-    private var image: ChromeImage {
-        switch block {
-        case .font: .helpBubbleWritingTool
-        case .texture: .helpBubbleBackground
-        case .sizing: .helpBubblePresentation
-        }
-    }
-
-    private var label: String {
-        switch block {
-        case .font: "Writing Tool"
-        case .texture: "Background"
-        case .sizing: "Presentation"
         }
     }
 }

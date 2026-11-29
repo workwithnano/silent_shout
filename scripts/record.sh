@@ -7,7 +7,7 @@
 #   scripts/record.sh <scenario> <out dir> <xcodebuild destination>
 #
 # Scenarios are the ones in SilentShoutUITests/StageRecordingTests.swift (turn, done-back,
-# half-turn, controls, scroll, reversal, marquee). Writes, in <out dir>:
+# half-turn, controls, scroll, reversal, marquee, and the options-* scenarios). Writes, in <out dir>:
 #   <scenario>.mp4             H.264 at half size (portrait: the app's own orientation)
 #   <scenario>-raw.mov         the simulator's own recording
 #   marks.txt                  each step's time in the recording, seconds

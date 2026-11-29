@@ -3,8 +3,8 @@ import UIKit
 
 /// Where the camera background lives: one JPEG in Application Support (SPEC.md section 9,
 /// "Rewrite additions"). Only one photo is kept; choosing a new one replaces it.
-/// The photo stays stored when the user swipes back to a paper texture, so "Use Last Photo"
-/// can bring it back.
+/// The photo stays stored when the user swipes back to a paper texture, so resting on the
+/// Background row's photo page again brings it back; Remove Photo deletes it.
 struct PhotoBackgroundStore: Sendable {
     /// The folder holding the photo. Created on the first save.
     let directory: URL

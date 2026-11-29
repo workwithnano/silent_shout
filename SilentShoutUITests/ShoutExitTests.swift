@@ -68,7 +68,8 @@ final class ShoutExitTests: XCTestCase {
         XCTAssertTrue(shout.waitUntilGone(), "double-back leaves the shout with the phone on its side")
         let next = app.buttons["options.next"]
         XCTAssertTrue(next.waitForExistence(timeout: 5), "double-back lands on Options")
-        XCTAssertTrue(editing.waitUntilGone(editing.textField), "Editing was popped")
+        XCTAssertTrue(editing.waitUntilGone(editing.textField), "Editing was left")
+        XCTAssertTrue(OptionsScreen(app: app).waitForScreen("options"), "the card landed in its row")
         XCTAssertTrue(next.isHittable)
     }
 

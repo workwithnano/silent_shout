@@ -41,6 +41,7 @@ final class EditingScreenTests: XCTestCase {
         let next = app.buttons["options.next"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         XCTAssertTrue(editing.waitUntilGone(editing.textField))
+        XCTAssertTrue(OptionsScreen(app: app).waitForScreen("options"))
         XCTAssertTrue(next.isHittable)
         XCTAssertFalse(ShoutScreen(app: app).text.exists, "the toggle never starts the shout")
 
@@ -100,7 +101,8 @@ final class EditingScreenTests: XCTestCase {
 
         let shout = ShoutScreen(app: app)
         XCTAssertTrue(shout.waitForShout("Go team"), "the text was saved before the shout")
-        XCTAssertFalse(editing.textField.isHittable)
+        // (That the sign covers Editing is checked by touch in ShoutScreenTests.)
+        XCTAssertTrue(shout.waitUntilPresented())
 
         shout.showControls()
         shout.press(shout.back)

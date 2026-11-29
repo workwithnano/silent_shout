@@ -40,12 +40,30 @@ struct OptionsScreen {
         app.descendants(matching: .any).matching(identifier: "options.help.bubble.\(key)").firstMatch
     }
 
-    /// The camera entry beside the last texture (phase 5).
-    var cameraButton: XCUIElement { app.buttons["options.camera"] }
+    /// The photo print, the Background row's fourth page; a tap opens its menu.
+    var photoPrint: XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "options.photo").firstMatch
+    }
     var choosePhoto: XCUIElement { app.buttons["Choose Photo"] }
     var takePhoto: XCUIElement { app.buttons["Take Photo"] }
-    var useLastPhoto: XCUIElement { app.buttons["Use Last Photo"] }
-    var photoChoicesTitle: XCUIElement { app.staticTexts["Background Photo"] }
+    var removePhoto: XCUIElement { app.buttons["Remove Photo"] }
+
+    /// The system page indicator under a row.
+    func dots(_ key: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "options.dots.\(key)").firstMatch
+    }
+
+    /// The app's own report of the screen (`debug.screen`): "options" or "editing" once the
+    /// hand-off has settled there, "toOptions" or "toEditing" while it moves.
+    var screen: XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "debug.screen").firstMatch
+    }
+
+    @discardableResult
+    func waitForScreen(_ expected: String, timeout: TimeInterval = 10) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: screen)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+    }
 
     var helpButton: XCUIElement { app.buttons["options.help"] }
     var nextButton: XCUIElement { app.buttons["options.next"] }
