@@ -140,7 +140,7 @@ final class CameraBackgroundTests: XCTestCase {
         XCTAssertTrue(waitForScreen(app) { $0.shoutEdgesAreNotFixture() }, "the shout is on paper again")
 
         // Back to Options; the stored photo can come back without picking it again.
-        shout.showToolbar()
+        shout.showControls()
         shout.press(shout.doubleBack)
         XCTAssertTrue(shout.waitUntilGone())
         XCTAssertTrue(options.carousel("texture").waitForExistence(timeout: 5))

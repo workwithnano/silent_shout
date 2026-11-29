@@ -137,90 +137,13 @@ struct ShoutLeaveRuleTests {
             == [false, false, false, false, true], "landscape is still remembered")
     }
 
-    @Test func presentationOrientationIsUprightForTheHeldLandscape() {
-        #expect(ShoutOrientationRule.presentationOrientation(for: .landscapeLeft) == .landscapeRight)
-        #expect(ShoutOrientationRule.presentationOrientation(for: .landscapeRight) == .landscapeLeft)
-        // Done key with the phone upright: landscape right, as the original forced it.
-        #expect(ShoutOrientationRule.presentationOrientation(for: .portrait) == .landscapeRight)
-        #expect(ShoutOrientationRule.presentationOrientation(for: .faceUp) == .landscapeRight)
-    }
-}
-
-@Suite("Shout navigation")
-@MainActor
-struct ShoutNavigationTests {
-    private func editingNavigation(orientation: UIDeviceOrientation) -> AppNavigation {
-        let navigation = AppNavigation()
-        navigation.showEditing()
-        navigation.deviceOrientationDidChange(orientation)
-        return navigation
-    }
-
-    @Test func turningUprightAfterARotationStartLeaves() {
-        let navigation = editingNavigation(orientation: .landscapeLeft)
-        #expect(navigation.startShout())
-        navigation.deviceOrientationDidChange(.landscapeRight)
-        #expect(navigation.isShouting)
-        navigation.deviceOrientationDidChange(.portrait)
-        #expect(!navigation.isShouting)
-        #expect(navigation.path == [.editing])
-    }
-
-    @Test func doneKeyShoutStaysUpWhileThePhoneIsUpright() {
-        let navigation = editingNavigation(orientation: .portrait)
-        #expect(navigation.startShout())
-        navigation.deviceOrientationDidChange(.faceUp)
-        navigation.deviceOrientationDidChange(.portrait)
-        #expect(navigation.isShouting)
-        navigation.deviceOrientationDidChange(.landscapeLeft)
-        navigation.deviceOrientationDidChange(.portrait)
-        #expect(!navigation.isShouting)
-    }
-
-    @Test func eachShoutStartsTheRuleAfresh() {
-        let navigation = editingNavigation(orientation: .landscapeLeft)
-        navigation.startShout()
-        navigation.endShout()
-        navigation.shoutPresentationDidChange(onScreen: false)
-        navigation.deviceOrientationDidChange(.portrait)
-        #expect(navigation.startShout(), "Done key, upright")
-        navigation.deviceOrientationDidChange(.faceDown)
-        navigation.deviceOrientationDidChange(.portrait)
-        #expect(navigation.isShouting, "landscape from the previous shout is not remembered")
-    }
-
-    @Test func doubleBackPopsToOptionsOnceTheShoutHasGone() {
-        let navigation = editingNavigation(orientation: .portrait)
-        navigation.startShout()
-        navigation.shoutPresentationDidChange(onScreen: true)
-        navigation.endShout(.doubleBack)
-        #expect(!navigation.isShouting)
-        #expect(navigation.isReturningToOptions)
-        #expect(navigation.path == [.editing], "Editing stays until the dissolve has finished")
-        navigation.shoutPresentationDidChange(onScreen: false)
-        #expect(navigation.path.isEmpty)
-        // Editing keeps the keyboard down until it is shown again.
-        #expect(navigation.isReturningToOptions)
-        navigation.showEditing()
-        #expect(!navigation.isReturningToOptions)
-    }
-
-    @Test func backStaysOnEditing() {
-        let navigation = editingNavigation(orientation: .portrait)
-        navigation.startShout()
-        navigation.shoutPresentationDidChange(onScreen: true)
-        navigation.endShout()
-        navigation.shoutPresentationDidChange(onScreen: false)
-        #expect(navigation.path == [.editing])
-        #expect(!navigation.isReturningToOptions)
-        #expect(!navigation.isShoutOnScreen)
-    }
-
-    @Test func endingWhenNotShoutingDoesNothing() {
-        let navigation = editingNavigation(orientation: .portrait)
-        navigation.endShout(.doubleBack)
-        #expect(!navigation.isReturningToOptions)
-        #expect(navigation.path == [.editing])
+    @Test func theSignFacesTheHeldLandscape() {
+        #expect(ShoutOrientationRule.side(for: .landscapeLeft) == .landscapeLeft)
+        #expect(ShoutOrientationRule.side(for: .landscapeRight) == .landscapeRight)
+        // Done key with the phone upright: interface landscape right, as the original forced it,
+        // which is the sign for device landscape left.
+        #expect(ShoutOrientationRule.side(for: .portrait) == .landscapeLeft)
+        #expect(ShoutOrientationRule.side(for: .faceUp) == .landscapeLeft)
     }
 }
 

@@ -16,19 +16,23 @@ enum UITestHooks {
     static let photoSaver = "-UITestPhotoSaver"
     /// "Choose Photo" uses `PhotoFixture` instead of opening the system photo picker.
     static let photoFixture = "-UITestPhotoFixture"
-    /// The shout carries `ShoutStateProbe`, so a test can wait until the app has seen an
-    /// orientation change before checking what it did about it.
+    /// The stage carries `ShoutStateProbe`, so a test can wait on the app's own state (an
+    /// orientation received, the sign shown, the card settled back) instead of on time.
     static let shoutState = "-UITestShoutState"
-    /// The leaving shout ignores its rotation's transition, as if the rotation to portrait never
-    /// reported back, so a test can see the safety net in `ShoutLeaveSequence` dismiss it anyway.
-    static let ignoreShoutRotation = "-UITestIgnoreShoutRotation"
+    /// "Send in iMessage" is offered and presents `FakeMessageComposer` instead of Messages,
+    /// which the simulator cannot send with.
+    static let messages = "-UITestMessages"
+    /// The stage behaves as with Reduce Motion on (the cross-fade instead of the move), which a
+    /// UI test cannot switch in the simulator's settings.
+    static let reduceMotion = "-UITestReduceMotion"
 
     private static var arguments: [String] { ProcessInfo.processInfo.arguments }
 
     static var resetsSettings: Bool { arguments.contains(resetSettings) }
     static var usesPhotoFixture: Bool { arguments.contains(photoFixture) }
     static var showsShoutState: Bool { arguments.contains(shoutState) }
-    static var ignoresShoutRotation: Bool { arguments.contains(ignoreShoutRotation) }
+    static var usesFakeMessages: Bool { arguments.contains(messages) }
+    static var reducesMotion: Bool { arguments.contains(reduceMotion) }
 
     /// The fake photo library asked for, if any.
     static var fakePhotoSaver: FakePhotoLibrarySaver? {
@@ -80,44 +84,87 @@ enum PhotoFixture {
     }
 }
 
-/// An invisible element on the shout whose value is the device orientation the app last
-/// received and whether the shout is still up, for example "portrait shouting" or
-/// "portrait leaving". Nothing changes on screen when the phone turns upright under the export
-/// sheet (the interface stays landscape), so this is how a test knows the turn has been
-/// handled before it checks that the shout stayed.
+/// The UI tests' stand-in for `DeviceMessageAvailability`: the device can send.
+struct FakeMessageAvailability: MessageAvailability {
+    var canSendImage: Bool { true }
+}
+
+/// The UI tests' stand-in for the Messages composer: a plain portrait screen presented the same
+/// way, over Editing, that reports what it was given (`debug.fakeComposer`, value
+/// "Silent Shout.png <width>x<height>" in pixels) and has a Cancel button
+/// (`debug.fakeComposer.cancel`) that dismisses it as the composer's Cancel does.
+@MainActor
+final class FakeMessageComposer: MessageComposing {
+    @discardableResult
+    func present(imageData: Data, onFinish: @escaping @MainActor () -> Void) -> Bool {
+        guard let top = UIApplication.shared.topViewController else { return false }
+        let controller = UIViewController()
+        controller.isModalInPresentation = true
+        controller.view.backgroundColor = .systemBackground
+        let label = UILabel()
+        label.text = "Fake composer"
+        label.accessibilityIdentifier = "debug.fakeComposer"
+        if let image = UIImage(data: imageData), let cgImage = image.cgImage {
+            label.accessibilityValue = "\(ShoutExport.attachmentFileName) \(cgImage.width)x\(cgImage.height)"
+        }
+        let cancel = UIButton(type: .system, primaryAction: UIAction(title: "Cancel") { [weak controller] _ in
+            controller?.dismiss(animated: true) { onFinish() }
+        })
+        cancel.accessibilityIdentifier = "debug.fakeComposer.cancel"
+        let stack = UIStackView(arrangedSubviews: [label, cancel])
+        stack.axis = .vertical
+        stack.spacing = 20
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        controller.view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: controller.view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: controller.view.centerYAnchor),
+        ])
+        top.present(controller, animated: true)
+        return true
+    }
+}
+
+/// Invisible elements on the stage that report its state, so UI tests wait on the app rather
+/// than on time:
 ///
-/// A second element, `debug.shoutPresented`, reads "presented" once the shout's presentation
-/// animation has finished ("presenting" before): touches are ignored until then, so tests wait
-/// for it before tapping the shout.
+/// - `debug.shoutState`: the device orientation the app last received and the stage's phase,
+///   for example "landscapeLeft shouting", "portrait leaving" or "portrait editing" (settled).
+/// - `debug.shoutPresented`: "presented" once the sign is up and still (the move or half turn
+///   has finished), "presenting" while it moves, "none" in Editing.
+/// - `debug.shoutSide`: the side the sign faces (`landscapeLeft`, `landscapeRight`) or "none".
 struct ShoutStateProbe: View {
     static let identifier = "debug.shoutState"
-
     static let presentedIdentifier = "debug.shoutPresented"
+    static let sideIdentifier = "debug.shoutSide"
 
     let orientation: UIDeviceOrientation
-    let isShouting: Bool
-    let isPresented: Bool
+    let stage: ShoutStage
+    /// The stage's measured geometry, for diagnosing layout from a test log.
+    var geometry = ""
 
     var body: some View {
         HStack(spacing: 0) {
-            Color.clear
-                .frame(width: 1, height: 1)
-                .accessibilityElement()
-                .accessibilityLabel("Shout state")
-                .accessibilityIdentifier(Self.identifier)
-                .accessibilityValue("\(Self.name(of: orientation)) \(isShouting ? "shouting" : "leaving")")
-            Color.clear
-                .frame(width: 1, height: 1)
-                .accessibilityElement()
-                .accessibilityLabel("Shout presentation")
-                .accessibilityIdentifier(Self.presentedIdentifier)
-                .accessibilityValue(isPresented ? "presented" : "presenting")
+            element("Shout state", Self.identifier, "\(ShoutOrientationRule.name(of: orientation)) \(status)")
+            element("Shout presentation", Self.presentedIdentifier, stage.isShouting ? (stage.isMoving ? "presenting" : "presented") : "none")
+            element("Shout side", Self.sideIdentifier, stage.side?.rawValue ?? "none")
+            element("Stage geometry", "debug.stageGeometry", geometry)
         }
         .allowsHitTesting(false)
     }
 
-    static func name(of orientation: UIDeviceOrientation) -> String {
-        ShoutOrientationRule.name(of: orientation)
+    private var status: String {
+        if stage.isShouting { return "shouting" }
+        return stage.isMoving ? "leaving" : "editing"
+    }
+
+    private func element(_ label: String, _ identifier: String, _ value: String) -> some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityIdentifier(identifier)
+            .accessibilityValue(value)
     }
 }
 #endif

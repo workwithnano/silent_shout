@@ -1,169 +1,146 @@
 import XCTest
 
-/// The "Export Shout" sheet (phase 5). Saving uses the app's fake photo library
-/// (`-UITestPhotoSaver saved|denied`): the real one would show a device-wide permission prompt
-/// and add pictures to the shared simulator's library, which other apps' test runs share.
+/// Export on the sign: the export button expands in place into "Save to Camera Roll" and "Send
+/// in iMessage". Saving uses the app's fake photo library (`-UITestPhotoSaver saved|denied`):
+/// the real one would show a device-wide permission prompt and add pictures to the shared
+/// simulator's library. Messages uses a stand-in composer (`-UITestMessages`), since the
+/// simulator cannot send.
 final class ShoutExportTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
     }
 
+    /// Opens Editing, types `message` and turns the phone on its side.
     @MainActor
-    private func shout(_ app: XCUIApplication, message: String) -> ShoutScreen {
+    private func shout(_ app: XCUIApplication, message: String, turning orientation: UIDeviceOrientation = .landscapeLeft) -> (EditingScreen, ShoutScreen) {
+        XCUIDevice.shared.orientation = .portrait
         app.launch()
         let editing = EditingScreen(app: app)
         editing.open()
         editing.textField.typeText(message)
         XCTAssertTrue(editing.waitForPreview(message))
-        editing.textField.typeText("\n")
+        XCUIDevice.shared.orientation = orientation
         let shout = ShoutScreen(app: app)
         XCTAssertTrue(shout.waitForShout(message))
-        return shout
+        XCTAssertTrue(shout.waitUntilPresented())
+        return (editing, shout)
     }
 
-    /// The export button comes and goes with the toolbar; the sheet has the original title and
-    /// actions (no iMessage in the simulator, which cannot send); Cancel goes back to the shout
-    /// with the toolbar as it was.
+    /// The export button comes and goes with the controls; it expands into the original's
+    /// choices (no iMessage in the simulator, which cannot send); a tap elsewhere folds them back
+    /// without hiding the controls.
     @MainActor
-    func testExportSheetShowsTheOriginalChoices() {
-        XCUIDevice.shared.orientation = .portrait
-        let shout = shout(.optionsApp(reset: true), message: "Go team")
-        XCTAssertFalse(shout.share.exists, "no export button while the toolbar is hidden")
-        shout.showToolbar()
-        XCTAssertTrue(shout.share.exists)
+    func testExportExpandsAndCollapses() {
+        let (_, shout) = shout(.optionsApp(reset: true), message: "Go team")
+        XCTAssertFalse(shout.share.exists, "no export button while the controls are hidden")
+        shout.showControls()
         XCTAssertEqual(shout.share.label, "Export Shout")
 
         shout.press(shout.share)
-        XCTAssertTrue(shout.waitForExportSheet())
-        XCTAssertTrue(shout.saveToCameraRoll.exists)
-        XCTAssertTrue(shout.cancel.exists)
-        XCTAssertFalse(shout.sendInMessages.exists, "the simulator cannot send messages, so the choice is hidden")
+        XCTAssertTrue(shout.waitForExport(expanded: true))
+        XCTAssertEqual(shout.saveToCameraRoll.label, "Save to Camera Roll")
+        XCTAssertGreaterThan(shout.saveToCameraRoll.frame.height, shout.saveToCameraRoll.frame.width, "a labelled button laid along the turned sign")
+        XCTAssertFalse(shout.sendInMessages.exists, "the simulator cannot send messages, so the choice is not there")
 
-        shout.press(shout.cancel)
-        XCTAssertTrue(shout.waitForExportSheet(visible: false))
-        XCTAssertTrue(shout.text.exists, "back on the shout")
-        XCTAssertTrue(shout.waitForToolbar(visible: true), "Cancel did not toggle the toolbar")
+        shout.text.tap()
+        XCTAssertTrue(shout.waitForExport(expanded: false), "a tap elsewhere folds the choices back")
+        XCTAssertTrue(shout.waitForControls(visible: true), "and leaves the controls showing")
+        shout.text.tap()
+        XCTAssertTrue(shout.waitForControls(visible: false), "the next tap hides them")
+
+        // Shown again, export starts folded.
+        shout.showControls()
+        XCTAssertTrue(shout.waitForExport(expanded: false))
     }
 
-    /// A tap outside the sheet closes it without reaching the shout's tap-to-toggle underneath.
-    @MainActor
-    func testTapOutsideTheSheetDoesNotToggleTheToolbar() {
-        XCUIDevice.shared.orientation = .portrait
-        let shout = shout(.optionsApp(reset: true), message: "Hello")
-        shout.showToolbar()
-        shout.press(shout.share)
-        XCTAssertTrue(shout.waitForExportSheet())
-        // Lower left of the landscape screen, away from the sheet near the export button.
-        let window = shout.app.windows.firstMatch
-        window.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: window.frame.width * 0.2, dy: window.frame.height * 0.8))
-            .tap()
-        XCTAssertTrue(shout.waitForExportSheet(visible: false))
-        XCTAssertTrue(shout.waitForToolbar(visible: true), "the toolbar is still showing")
-        XCTAssertTrue(shout.text.exists)
-    }
-
-    /// Save to Camera Roll: a brief confirmation, and the shout stays.
+    /// Save to Camera Roll: a brief confirmation on the sign, and the shout stays.
     @MainActor
     func testSaveToCameraRollConfirms() {
-        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication.optionsApp(reset: true)
         app.launchArguments += ["-UITestPhotoSaver", "saved"]
-        let shout = shout(app, message: "Saved?")
-        shout.showToolbar()
+        let (_, shout) = shout(app, message: "Saved?", turning: .landscapeRight)
+        shout.showControls()
         shout.press(shout.share)
-        XCTAssertTrue(shout.waitForExportSheet())
+        XCTAssertTrue(shout.waitForExport(expanded: true))
         shout.press(shout.saveToCameraRoll)
         XCTAssertTrue(shout.savedNote.waitForExistence(timeout: 5), "Saved to Photos shows")
         XCTAssertEqual(shout.savedNote.label, "Saved to Photos")
         XCTAssertTrue(shout.text.exists)
-        XCTAssertTrue(shout.waitForToolbar(visible: true))
+        XCTAssertTrue(shout.waitForExport(expanded: false), "the choices folded back")
+        XCTAssertTrue(shout.waitUntilGone(shout.savedNote, timeout: 6), "and the note goes by itself")
     }
 
     /// Refused access: a short alert with a way to Settings; OK returns to the shout.
     @MainActor
     func testSaveDeniedOffersSettings() {
-        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication.optionsApp(reset: true)
         app.launchArguments += ["-UITestPhotoSaver", "denied"]
-        let shout = shout(app, message: "No access")
-        shout.showToolbar()
+        let (_, shout) = shout(app, message: "No access")
+        shout.showControls()
         shout.press(shout.share)
-        XCTAssertTrue(shout.waitForExportSheet())
+        XCTAssertTrue(shout.waitForExport(expanded: true))
         shout.press(shout.saveToCameraRoll)
 
         let alert = app.alerts["Can't Save to Photos"]
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         XCTAssertTrue(alert.buttons["Settings"].exists)
-        XCTAssertTrue(alert.buttons["OK"].exists)
-        shout.press(alert.buttons["OK"])
+        alert.buttons["OK"].tap()
         XCTAssertTrue(shout.waitUntilGone(alert))
         XCTAssertTrue(shout.text.exists)
-        XCTAssertTrue(shout.waitForToolbar(visible: true))
         XCTAssertFalse(shout.savedNote.exists)
     }
 
-    /// Turning the phone upright while the sheet is up keeps the shout; closing the sheet then
-    /// leaves it, as turning upright would have (SPEC.md section 1). Nothing on screen changes
-    /// when the phone turns under the sheet, so the test waits for the app's own report that it
-    /// has received the turn (`-UITestShoutState`) before checking that the shout stayed.
+    /// The save's alert covers the shout: turning the phone upright meanwhile keeps the shout
+    /// (the alert is in portrait, so a person turns the phone to read it); closing the alert then
+    /// leaves, as turning upright would have (SPEC.md section 1).
     @MainActor
-    func testPortraitWhileSheetIsUpWaitsForTheSheet() {
-        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .portrait
+    func testPortraitWhileTheAlertIsUpWaitsForIt() {
         let app = XCUIApplication.optionsApp(reset: true)
-        app.launchArguments.append("-UITestShoutState")
-        app.launch()
-        let editing = EditingScreen(app: app)
-        editing.open()
-        editing.textField.typeText("Turn")
-        XCTAssertTrue(editing.waitForPreview("Turn"))
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let shout = ShoutScreen(app: app)
-        XCTAssertTrue(shout.waitForShout("Turn"))
-        XCTAssertEqual(shout.stateAfterTurning(to: "landscapeLeft"), "landscapeLeft shouting")
-        shout.showToolbar()
+        app.launchArguments += ["-UITestPhotoSaver", "denied"]
+        let (editing, shout) = shout(app, message: "Turn")
+        shout.showControls()
         shout.press(shout.share)
-        XCTAssertTrue(shout.waitForExportSheet())
+        XCTAssertTrue(shout.waitForExport(expanded: true))
+        shout.press(shout.saveToCameraRoll)
+        let alert = app.alerts["Can't Save to Photos"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
 
         XCUIDevice.shared.orientation = .portrait
         XCTAssertEqual(shout.stateAfterTurning(to: "portrait"), "portrait shouting",
-                       "the app saw the phone turn upright and kept the shout while the sheet is up")
-        XCTAssertTrue(shout.text.exists)
-        XCTAssertTrue(shout.cancel.exists)
-
-        shout.press(shout.cancel)
-        XCTAssertTrue(shout.waitUntilGone(), "closing the sheet upright leaves the shout")
+                       "the app saw the phone turn upright and kept the shout while the alert is up")
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(shout.waitUntilGone(), "closing the alert upright leaves the shout")
         XCTAssertTrue(editing.waitForFocus())
     }
 
-    /// Pictures for docs/rewrite/screenshots/: the toolbar with the export button, and the sheet.
+    /// Send in iMessage: the sign settles back into the card, the composer comes up over Editing
+    /// in portrait with the shout attached at the screen's pixel size, and closing it leaves
+    /// Editing with the keyboard up.
     @MainActor
-    func testExportScreenshots() {
-        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication.optionsApp(font: 1, texture: 0, lettering: 0)
-        app.launch()
-        let editing = EditingScreen(app: app)
-        editing.open()
-        editing.textField.typeText("Happy birthday Sam!")
-        XCTAssertTrue(editing.waitForPreview("Happy birthday Sam!"))
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let shout = ShoutScreen(app: app)
-        XCTAssertTrue(shout.waitForShout("Happy birthday Sam!"))
-        shout.showToolbar()
-        attach("shout-export-button")
+    func testSendInMessagesComposesOverEditing() {
+        let app = XCUIApplication.optionsApp(reset: true)
+        app.launchArguments.append("-UITestMessages")
+        let (editing, shout) = shout(app, message: "Over here", turning: .landscapeRight)
+        shout.showControls()
         shout.press(shout.share)
-        XCTAssertTrue(shout.waitForExportSheet())
-        attach("shout-export-sheet")
-    }
+        XCTAssertTrue(shout.waitForExport(expanded: true))
+        XCTAssertEqual(shout.sendInMessages.label, "Send in iMessage")
+        shout.press(shout.sendInMessages)
 
-    @MainActor
-    private func attach(_ name: String) {
-        sleep(1) // pictures only (as phase 4's screenshots): let the fade settle; no assertion depends on it
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        XCTAssertTrue(shout.waitUntilGone(), "the shout leaves first")
+        let composer = app.descendants(matching: .any).matching(identifier: "debug.fakeComposer").firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "the composer comes up over Editing")
+        XCTAssertTrue(shout.waitUntilSettledInEditing())
+        let window = app.windows.firstMatch.frame
+        let size = "\(Int(window.height * 3))x\(Int(window.width * 3))"
+        XCTAssertEqual(composer.value as? String, "Silent Shout.png \(size)", "the sign as it was on screen, landscape, at 3x")
+        XCTAssertFalse(editing.textField.value(forKey: "hasKeyboardFocus") as? Bool ?? false, "Editing does not have the keyboard under the composer")
+
+        app.buttons["debug.fakeComposer.cancel"].tap()
+        XCTAssertTrue(editing.waitUntilGone(composer))
+        XCTAssertTrue(editing.waitForFocus(), "back in Editing with the keyboard up")
+        XCTAssertTrue(editing.waitForField("Over here"))
+        XCTAssertFalse(shout.text.exists, "and no shout")
     }
 }

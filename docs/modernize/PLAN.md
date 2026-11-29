@@ -15,7 +15,7 @@ The faithful rewrite's documents remain in `docs/rewrite/` and describe the star
 - Each phase ends with `make build`, `make test` and the full `make test-ui` passing twice,
   a commit, a push, and its `STATE.md` row updated.
 - Every transition a phase touches is filmed on the simulator (`simctl io recordVideo`
-  inside the sim lane, as `scripts/record-marquee.sh` does) and reviewed frame by frame by
+  inside the sim lane: `make record SCENARIO=...`, `scripts/record.sh`) and reviewed frame by frame by
   the agent: extract frames about 1/30 s apart across the transition and look for cuts,
   jumps, flashes, a frame where two states are both fully visible, and layout pops. A
   transition is not done until its frames are clean. Recordings go to `build/recordings/`

@@ -1,9 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// The Editing screen's text field (SPEC.md section 2.2), a `UITextField` because SwiftUI's
-/// `TextField` has no clear button or keyboard appearance: Helvetica 15, black text, clear
-/// button while editing, sentence capitalisation, autocorrection, dark keyboard, Done key.
+/// The Editing text field (SPEC.md section 2.2), a `UITextField` because SwiftUI's `TextField`
+/// has no clear button or keyboard appearance: system body type in the label colour (it sits
+/// in a glass capsule, DESIGN.md "Editing chrome"), clear button while editing, sentence
+/// capitalisation, autocorrection, dark keyboard, Done key.
 ///
 /// `wantsFocus` keeps it first responder (the keyboard is up for as long as Editing shows):
 /// it becomes first responder as soon as it is in a window, including when the screen comes
@@ -21,8 +22,12 @@ struct ShoutTextField: UIViewRepresentable {
 
     func makeUIView(context: Context) -> FocusingTextField {
         let field = FocusingTextField()
-        field.font = UIFont(name: "Helvetica", size: 15) ?? .systemFont(ofSize: 15)
-        field.textColor = .black
+        field.font = .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = true
+        field.textColor = .label
+        // The caret and selection in white rather than the system blue (DESIGN.md: no accent
+        // other than the help red; everything else is white and system materials).
+        field.tintColor = .white
         field.backgroundColor = .clear
         field.borderStyle = .none
         field.contentVerticalAlignment = .center
@@ -30,10 +35,6 @@ struct ShoutTextField: UIViewRepresentable {
         field.autocapitalizationType = .sentences
         field.autocorrectionType = .yes
         field.keyboardAppearance = .dark
-        // The field draws on the white `textfield` art, but the app runs in dark mode, which
-        // would draw the clear button light grey on white (invisible). The keyboard stays
-        // dark through `keyboardAppearance`.
-        field.overrideUserInterfaceStyle = .light
         field.returnKeyType = .done
         field.text = text
         field.delegate = context.coordinator
@@ -55,7 +56,8 @@ struct ShoutTextField: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: FocusingTextField, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 0, height: proposal.height ?? EditingLayout.fieldHeight)
+        // Its own height (from the body font), whatever height is offered.
+        CGSize(width: proposal.width ?? 0, height: uiView.intrinsicContentSize.height)
     }
 
     @MainActor
@@ -87,6 +89,13 @@ struct ShoutTextField: UIViewRepresentable {
 final class FocusingTextField: UITextField {
     var wantsFocus = false {
         didSet { if wantsFocus != oldValue { applyFocus() } }
+    }
+
+    /// Only while the stage wants the keyboard: UIKit restores and moves first responder on its
+    /// own around presentations (the Messages composer), and the keyboard must stay down
+    /// whenever the shout or the composer is up.
+    override var canBecomeFirstResponder: Bool {
+        wantsFocus && super.canBecomeFirstResponder
     }
 
     override func didMoveToWindow() {

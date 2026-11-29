@@ -3,8 +3,8 @@ import MessageUI
 import Photos
 import UIKit
 
-/// The "Export Shout" sheet's actions (SPEC.md section 9), in the original's order. Cancel is
-/// the sheet's own cancel button.
+/// The export actions (SPEC.md section 9), in the original's order: the labelled glass buttons
+/// the export button expands into on the sign (DESIGN.md, "The stage").
 enum ExportAction: CaseIterable, Sendable {
     case saveToCameraRoll
     case sendInMessages
@@ -99,5 +99,22 @@ enum ShoutExport {
         if let fake = UITestHooks.fakePhotoSaver { return fake }
         #endif
         return SystemPhotoLibrarySaver()
+    }
+
+    /// Whether the device can send the shout in Messages: the UI tests' stand-in says yes when
+    /// asked for (the simulator never can), else the real check.
+    static var messageAvailability: any MessageAvailability {
+        #if DEBUG
+        if UITestHooks.usesFakeMessages { return FakeMessageAvailability() }
+        #endif
+        return DeviceMessageAvailability()
+    }
+
+    /// What presents the composer: the UI tests' stand-in when asked for, else Messages.
+    static func makeMessageComposer() -> any MessageComposing {
+        #if DEBUG
+        if UITestHooks.usesFakeMessages { return FakeMessageComposer() }
+        #endif
+        return MessageComposer()
     }
 }

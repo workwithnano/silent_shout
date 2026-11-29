@@ -32,7 +32,6 @@ struct OptionsView: View {
             .ignoresSafeArea()
         }
         .toolbar(.hidden, for: .navigationBar)
-        .onAppear { OrientationLock.set(.portrait) }
     }
 
     // MARK: Blocks

@@ -1,10 +1,10 @@
 import XCTest
 
 /// Every way out of the shout, used the way a person holding the phone uses it: the shout is
-/// started by turning the phone on its side, and the phone is still on its side when the toolbar
-/// button is pressed (issue #4: on a real phone, none of the exits left the shout).
+/// started by turning the phone on its side, and the phone is still on its side when a control
+/// is pressed (issue #4). Also half turns and moves interrupted mid-way.
 ///
-/// `ShoutScreenTests` covers the same buttons from a Done-key shout with the phone upright.
+/// `ShoutScreenTests` covers the same controls from a Done-key shout with the phone upright.
 final class ShoutExitTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -12,8 +12,7 @@ final class ShoutExitTests: XCTestCase {
     }
 
     /// Opens Editing on a fresh app, types `message` and turns the phone to `orientation`, which
-    /// starts the shout. Returns once the app has seen the turn and the shout has finished
-    /// presenting.
+    /// starts the shout. Returns once the sign is up and still.
     @MainActor
     private func shoutByTurning(
         to orientation: UIDeviceOrientation,
@@ -31,26 +30,29 @@ final class ShoutExitTests: XCTestCase {
         XCUIDevice.shared.orientation = orientation
         let shout = ShoutScreen(app: app)
         XCTAssertTrue(shout.waitForShout(message), "turning the phone starts the shout", file: file, line: line)
-        XCTAssertTrue(shout.waitUntilPresented(), "the shout finished presenting", file: file, line: line)
+        XCTAssertTrue(shout.waitUntilPresented(), "the sign is up", file: file, line: line)
         return (app, editing, shout)
     }
 
     /// Back with the phone still on its side returns to Editing with the keyboard up.
     @MainActor
-    func testBackWhileLandscapeReturnsToEditing() {
+    func testBackWhileLandscapeLeftReturnsToEditing() {
         let (_, editing, shout) = shoutByTurning(to: .landscapeLeft, message: "Over here")
-        shout.showToolbar()
+        XCTAssertEqual(shout.side.value as? String, "landscapeLeft")
+        shout.showControls()
         shout.press(shout.back)
         XCTAssertTrue(shout.waitUntilGone(), "back leaves the shout with the phone on its side")
         XCTAssertTrue(editing.waitForFocus(), "Editing has the keyboard again")
         XCTAssertTrue(editing.waitForField("Over here"))
+        XCTAssertTrue(shout.waitUntilSettledInEditing())
     }
 
-    /// The same from the other landscape, where the shout is presented the other way round.
+    /// The same from the other side, where the sign is turned the other way.
     @MainActor
     func testBackWhileLandscapeRightReturnsToEditing() {
         let (_, editing, shout) = shoutByTurning(to: .landscapeRight, message: "This way")
-        shout.showToolbar()
+        XCTAssertEqual(shout.side.value as? String, "landscapeRight")
+        shout.showControls()
         shout.press(shout.back)
         XCTAssertTrue(shout.waitUntilGone(), "back leaves the shout with the phone on its side")
         XCTAssertTrue(editing.waitForFocus(), "Editing has the keyboard again")
@@ -60,8 +62,8 @@ final class ShoutExitTests: XCTestCase {
     /// Double-back with the phone still on its side lands on Options.
     @MainActor
     func testDoubleBackWhileLandscapeReturnsToOptions() {
-        let (app, editing, shout) = shoutByTurning(to: .landscapeLeft, message: "Gate B12")
-        shout.showToolbar()
+        let (app, editing, shout) = shoutByTurning(to: .landscapeRight, message: "Gate B12")
+        shout.showControls()
         shout.press(shout.doubleBack)
         XCTAssertTrue(shout.waitUntilGone(), "double-back leaves the shout with the phone on its side")
         let next = app.buttons["options.next"]
@@ -70,7 +72,7 @@ final class ShoutExitTests: XCTestCase {
         XCTAssertTrue(next.isHittable)
     }
 
-    /// Turning the phone upright (no toolbar) returns to Editing.
+    /// Turning the phone upright (no controls) returns to Editing.
     @MainActor
     func testTurningUprightReturnsToEditing() {
         let (_, editing, shout) = shoutByTurning(to: .landscapeLeft, message: "Upright")
@@ -78,12 +80,30 @@ final class ShoutExitTests: XCTestCase {
         XCTAssertTrue(shout.waitUntilGone(), "turning upright leaves the shout")
         XCTAssertTrue(editing.waitForFocus())
         XCTAssertTrue(editing.waitForField("Upright"))
+        XCTAssertTrue(shout.waitUntilSettledInEditing())
     }
 
-    /// Turned on its side and straight back upright, before the shout has finished coming in:
-    /// it still leaves (the leave waits for the presentation, then goes).
+    /// From one side to the other: a half turn, the shout stays, the controls come along.
     @MainActor
-    func testTurningUprightDuringThePresentationLeaves() {
+    func testHalfTurnKeepsTheShout() {
+        let (_, _, shout) = shoutByTurning(to: .landscapeLeft, message: "Half turn")
+        shout.showControls()
+        XCUIDevice.shared.orientation = .landscapeRight
+        XCTAssertTrue(shout.waitForSide("landscapeRight"), "the sign turned to stay upright")
+        XCTAssertTrue(shout.text.exists)
+        XCTAssertTrue(shout.waitForControls(visible: true), "the controls turned with it")
+        // Now on the sign's top edge for this side: the screen's left edge.
+        XCTAssertLessThan(shout.back.frame.midX, shout.app.windows.firstMatch.frame.width * 0.25, "the controls turned with the sign")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(shout.waitForSide("landscapeLeft"))
+        shout.press(shout.back)
+        XCTAssertTrue(shout.waitUntilGone())
+    }
+
+    /// Turned on its side and straight back upright, before the sign has finished coming in:
+    /// the move reverses and the card settles back with the keyboard.
+    @MainActor
+    func testTurningUprightDuringTheMoveReverses() {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication.optionsApp(reset: true)
         app.launch()
@@ -94,8 +114,35 @@ final class ShoutExitTests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         XCUIDevice.shared.orientation = .portrait
         let shout = ShoutScreen(app: app)
-        XCTAssertTrue(editing.waitForFocus(timeout: 10), "back on Editing with the keyboard")
+        XCTAssertTrue(shout.waitUntilSettledInEditing(), "back on Editing, settled")
+        XCTAssertTrue(editing.waitForFocus(timeout: 10), "with the keyboard")
         XCTAssertFalse(shout.text.exists, "the shout has gone")
+    }
+
+    /// Start, leave and start again in quick succession: whatever the interruptions, the stage
+    /// ends in one consistent state (the sign up and still), and then leaves normally.
+    @MainActor
+    func testStartLeaveStartQuicklyEndsConsistent() {
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication.optionsApp(reset: true)
+        app.launch()
+        let editing = EditingScreen(app: app)
+        editing.open()
+        editing.textField.typeText("Again and again")
+        XCTAssertTrue(editing.waitForPreview("Again and again"))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.orientation = .landscapeRight
+        let shout = ShoutScreen(app: app)
+        XCTAssertTrue(shout.waitForShout("Again and again"))
+        XCTAssertTrue(shout.waitForSide("landscapeRight"), "up and still on the last side")
+        XCTAssertEqual(shout.stateAfterTurning(to: "landscapeRight"), "landscapeRight shouting")
+        shout.showControls()
+        shout.press(shout.back)
+        XCTAssertTrue(shout.waitUntilGone())
+        XCTAssertTrue(shout.waitUntilSettledInEditing())
+        XCTAssertTrue(editing.waitForFocus())
+        XCTAssertTrue(editing.waitForField("Again and again"))
     }
 
     /// A Done-key shout, then the phone turned on its side (as the user is expected to), then
@@ -113,79 +160,74 @@ final class ShoutExitTests: XCTestCase {
         XCTAssertTrue(shout.waitUntilPresented())
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertEqual(shout.stateAfterTurning(to: "landscapeLeft"), "landscapeLeft shouting")
-        shout.showToolbar()
+        XCTAssertTrue(shout.waitForSide("landscapeLeft"), "already the side a Done shout shows")
+        shout.showControls()
         shout.press(shout.back)
         XCTAssertTrue(shout.waitUntilGone(), "back leaves the shout with the phone on its side")
         XCTAssertTrue(editing.waitForFocus())
     }
 
     /// After leaving with the phone on its side, a second shout starts and leaves normally:
-    /// nothing from the first one is left behind (the presenter's state, the orientation lock).
+    /// nothing from the first one is left behind.
     @MainActor
     func testSecondShoutAfterLeavingWhileLandscape() {
         let (_, editing, shout) = shoutByTurning(to: .landscapeLeft, message: "Again")
-        shout.showToolbar()
+        shout.showControls()
         shout.press(shout.back)
         XCTAssertTrue(shout.waitUntilGone())
         XCTAssertTrue(editing.waitForFocus())
 
-        // Upright, then on its side again: a new shout.
+        // Upright, then Done: a new shout.
         XCUIDevice.shared.orientation = .portrait
         editing.textField.typeText("\n")
         XCTAssertTrue(shout.waitForShout("Again"), "a second shout starts")
-        XCTAssertTrue(shout.waitUntilPresented())
-        shout.showToolbar()
+        shout.showControls()
+        XCTAssertTrue(shout.waitForControls(visible: true))
         shout.press(shout.back)
         XCTAssertTrue(shout.waitUntilGone(), "and leaves")
         XCTAssertTrue(editing.waitForFocus())
     }
 }
 
-/// The safety net: if the rotation to portrait never reports back, the shout dissolves anyway
-/// and the app ends upright on Editing (`ShoutLeaveSequence`; the hook makes the leaving shout
-/// ignore its rotation's transition).
-final class ShoutExitSafetyNetTests: XCTestCase {
+/// Reduce Motion (`-UITestReduceMotion` stands in for the setting): the card and the sign
+/// cross-fade instead of moving; every way in and out still works and ends settled.
+final class ShoutReduceMotionTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
     }
 
     @MainActor
-    func testBackLeavesWhenTheRotationNeverReportsBack() {
+    func testStartTurnAndLeaveWithReduceMotion() {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication.optionsApp(reset: true)
-        app.launchArguments.append("-UITestIgnoreShoutRotation")
+        app.launchArguments.append("-UITestReduceMotion")
         app.launch()
         let editing = EditingScreen(app: app)
         editing.open()
-        editing.textField.typeText("Stuck?")
-        XCTAssertTrue(editing.waitForPreview("Stuck?"))
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let shout = ShoutScreen(app: app)
-        XCTAssertTrue(shout.waitForShout("Stuck?"))
-        shout.showToolbar()
-        shout.press(shout.back)
-        XCTAssertTrue(shout.waitUntilGone(), "the shout dissolves without the rotation's report")
-        XCTAssertTrue(editing.waitForFocus(), "Editing has the keyboard again")
-        XCTAssertTrue(app.textFields["editing.textField"].isHittable, "and Editing is upright and usable")
-    }
-
-    @MainActor
-    func testTurningUprightLeavesWhenTheRotationNeverReportsBack() {
-        XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication.optionsApp(reset: true)
-        app.launchArguments.append("-UITestIgnoreShoutRotation")
-        app.launch()
-        let editing = EditingScreen(app: app)
-        editing.open()
-        editing.textField.typeText("Upright")
-        XCTAssertTrue(editing.waitForPreview("Upright"))
+        editing.textField.typeText("Quietly")
+        XCTAssertTrue(editing.waitForPreview("Quietly"))
         XCUIDevice.shared.orientation = .landscapeRight
         let shout = ShoutScreen(app: app)
-        XCTAssertTrue(shout.waitForShout("Upright"))
-        XCTAssertTrue(shout.waitUntilPresented())
+        XCTAssertTrue(shout.waitForShout("Quietly"))
+        XCTAssertTrue(shout.waitForSide("landscapeRight"))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(shout.waitForSide("landscapeLeft"), "a half turn, without the animation")
+        shout.showControls()
+        shout.press(shout.back)
+        XCTAssertTrue(shout.waitUntilGone())
+        XCTAssertTrue(shout.waitUntilSettledInEditing())
+        XCTAssertTrue(editing.waitForFocus())
+
         XCUIDevice.shared.orientation = .portrait
-        XCTAssertTrue(shout.waitUntilGone(), "the shout dissolves without the rotation's report")
+        editing.textField.typeText("\n")
+        XCTAssertTrue(shout.waitForShout("Quietly"))
+        XCTAssertTrue(shout.waitUntilPresented())
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertEqual(shout.stateAfterTurning(to: "landscapeLeft"), "landscapeLeft shouting")
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(shout.waitUntilGone(), "turning upright leaves")
+        XCTAssertTrue(shout.waitUntilSettledInEditing())
         XCTAssertTrue(editing.waitForFocus())
     }
 }

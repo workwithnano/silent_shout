@@ -268,7 +268,7 @@ final class PhotoBackgroundTests {
     }
 }
 
-@Suite("Shout leave rule while covered")
+@Suite("Shout leave rule while covered (a save or its alert)")
 struct ShoutCoveredLeaveTests {
     @Test func uncoveringUprightAfterLandscapeLeaves() {
         var rule = ShoutLeaveRule(startOrientation: .landscapeLeft)
@@ -303,10 +303,10 @@ struct ShoutCoveredLeaveTests {
     /// Through `AppNavigation`: covered, turning upright keeps the shout; uncovering leaves.
     @MainActor
     @Test func navigationHoldsTheShoutWhileCovered() {
-        let navigation = AppNavigation()
+        let navigation = AppNavigation(stage: ShoutStage(animator: RecordingStageAnimator()))
         navigation.showEditing()
         navigation.deviceOrientationDidChange(.landscapeLeft)
-        #expect(navigation.startShout())
+        #expect(navigation.startShout(.turn))
         navigation.setShoutCovered(true)
         navigation.deviceOrientationDidChange(.portrait)
         #expect(navigation.isShouting, "still up under the composer")
@@ -316,10 +316,10 @@ struct ShoutCoveredLeaveTests {
 
     @MainActor
     @Test func navigationLeavesUncoveredAsBefore() {
-        let navigation = AppNavigation()
+        let navigation = AppNavigation(stage: ShoutStage(animator: RecordingStageAnimator()))
         navigation.showEditing()
         navigation.deviceOrientationDidChange(.landscapeRight)
-        #expect(navigation.startShout())
+        #expect(navigation.startShout(.turn))
         navigation.deviceOrientationDidChange(.portrait)
         #expect(!navigation.isShouting)
     }

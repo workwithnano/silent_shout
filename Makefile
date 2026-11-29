@@ -19,7 +19,7 @@ SIM_DEST = $(if $(wildcard $(SIM_LANE)),$(shell $(SIM_LANE) dest),$(error $(SIM_
 
 .DEFAULT_GOAL := help
 
-.PHONY: help build test test-ui record-marquee check-sim-lane sim-device sim-clean sim-doctor clean \
+.PHONY: help build test test-ui record check-sim-lane sim-device sim-clean sim-doctor clean \
   check-team check-asc check-clean check-build-number bump-build bump-build-dry bump-version bump-version-dry archive ipa upload \
   asc-bundle-id asc-bundle-id-register asc-app
 
@@ -46,13 +46,14 @@ test-ui: sim-device ## Run the XCUITest UI tests (slower; UI_ONLY=<target/class[
 	  -destination '$(SIM_DEST)' -derivedDataPath $(DERIVED) \
 	  -parallel-testing-enabled NO test
 
-# Films the scrolling marquee (Kristi on the notecard, a long message, device landscape left)
-# with `simctl io recordVideo` on the pool device, inside the lane's `run`, and samples the
-# app's CPU meanwhile. Writes OUT (upright H.264), OUT's -raw.mov, -frame-N.png and -cpu.txt.
-# Runs only SilentShoutUITests/MarqueeRecordingTests, which the normal suite skips.
-OUT ?= build/recordings/marquee.mp4
-record-marquee: sim-device ## Record the marquee on the simulator (OUT=<file.mp4>)
-	$(SIM_LANE) run -- scripts/record-marquee.sh '$(OUT)' '$(SIM_DEST)'
+# Films one stage scenario with `simctl io recordVideo` on the pool device, inside the lane's
+# `run`, and cuts frame sheets around each step for review. Runs only
+# SilentShoutUITests/StageRecordingTests, which the normal suite skips. Scenarios: turn,
+# done-back, half-turn, controls, scroll, reversal, marquee (the last also samples CPU).
+# Output in build/recordings/<scenario>/ (see scripts/record.sh).
+SCENARIO ?= turn
+record: sim-device ## Film a stage transition on the simulator (SCENARIO=turn|done-back|half-turn|controls|scroll|reversal|marquee)
+	$(SIM_LANE) run -- scripts/record.sh '$(SCENARIO)' 'build/recordings/$(SCENARIO)' '$(SIM_DEST)'
 
 check-sim-lane:
 	@$(SIM_LANE_CHECK)

@@ -102,7 +102,7 @@ final class EditingScreenTests: XCTestCase {
         XCTAssertTrue(shout.waitForShout("Go team"), "the text was saved before the shout")
         XCTAssertFalse(editing.textField.isHittable)
 
-        shout.showToolbar()
+        shout.showControls()
         shout.press(shout.back)
         XCTAssertTrue(shout.waitUntilGone())
         XCTAssertTrue(editing.waitForFocus(), "keyboard back up after the shout")
@@ -123,7 +123,6 @@ final class EditingScreenTests: XCTestCase {
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication.optionsApp(reset: true)
-        app.launchArguments.append("-UITestShoutState")
         app.launch()
         let editing = EditingScreen(app: app)
         editing.open()
@@ -141,7 +140,7 @@ final class EditingScreenTests: XCTestCase {
         XCTAssertTrue(shout.text.exists)
 
         // Back with the phone still on its side: Editing, upright in portrait.
-        shout.showToolbar()
+        shout.showControls()
         shout.press(shout.back)
         XCTAssertTrue(shout.waitUntilGone())
         XCTAssertTrue(editing.waitForFocus())
